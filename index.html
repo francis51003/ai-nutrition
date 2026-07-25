@@ -2,7 +2,15 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- 1. 更新 viewport 加入 viewport-fit=cover 支援 iPhone 安全區域，並限制縮放比例 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  
+  <!-- 2. 加入 Apple PWA (加入主畫面) 支援標籤 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="營養顧問">
+  <link rel="apple-touch-icon" href="https://placehold.co/180x180/0d9488/ffffff?text=AI">
+  
   <title>AI營養顧問</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -14,6 +22,10 @@
     /* 隱藏捲軸但保留滾動功能以保持畫面簡潔 */
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    
+    /* 3. 針對 iOS 的優化樣式 */
+    body { -webkit-tap-highlight-color: transparent; } /* 移除 iOS 點擊閃爍黑影 */
+    .safe-pb { padding-bottom: env(safe-area-inset-bottom, 20px); } /* 避開底部 Home 橫條 */
   </style>
 </head>
 <body class="bg-stone-50 text-stone-800 font-sans selection:bg-teal-200">
@@ -253,7 +265,8 @@
         {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
         <input
           type={type} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled}
-          className="w-full p-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all disabled:bg-stone-100 disabled:text-stone-500"
+          /* 4. 加入 text-base 強制 16px，避免 iOS 點擊輸入框時畫面自動放大 */
+          className="w-full p-2 text-base md:text-sm border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all disabled:bg-stone-100 disabled:text-stone-500"
         />
         {hint && <p className="text-xs text-stone-500 mt-1">{hint}</p>}
       </div>
@@ -264,7 +277,8 @@
         {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
         <select
           value={value} onChange={onChange}
-          className="w-full p-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
+          /* 4. 同樣加入 text-base 避免 iOS 縮放 */
+          className="w-full p-2 text-base md:text-sm border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
         >
           {options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
@@ -520,7 +534,8 @@
     };
 
     const callGeminiAPI = async (apiKey, model, systemPrompt, userMessage, history) => {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const cleanKey = apiKey.trim();
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
       
       const contents = history.map(msg => ({
         role: msg.role === 'ai' ? 'model' : 'user', parts: [{ text: msg.content || ' ' }]
@@ -862,17 +877,20 @@
       };
 
       const fetchModels = async () => {
-        let keyToUse = tempKey;
-        if (!keyToUse && settings.apiKeyStorageMode === 'session') keyToUse = sessionStorage.getItem('gemini_api_key');
+        let keyToUse = tempKey ? tempKey.trim() : '';
+        if (!keyToUse && settings.apiKeyStorageMode === 'session') keyToUse = (sessionStorage.getItem('gemini_api_key') || '').trim();
         if (!keyToUse) {
-          showAlert('錯誤', '請先輸入並設定 API Key 才能取得模型清單');
+          showAlert('錯誤', '請先在上方輸入並設定 API Key 才能取得模型清單');
           return;
         }
         
         setIsLoadingModels(true);
         try {
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${keyToUse}`);
-          if (!res.ok) throw new Error("API Key 無效或網路連線錯誤");
+          if (!res.ok) {
+             const errData = await res.json().catch(() => ({}));
+             throw new Error(`API 錯誤 (${res.status}): ${errData.error?.message || '無效的 API Key 或權限不足'}`);
+          }
           const data = await res.json();
           
           const validModels = data.models
@@ -883,7 +901,11 @@
           saveSettings({ ...settings, availableModels: validModels, modelListUpdatedAt: Date.now() });
           showAlert('成功', '模型清單更新成功');
         } catch (e) {
-          showAlert('錯誤', e.message);
+          if (e.name === 'TypeError' && e.message === 'Failed to fetch') {
+             showAlert('網路連線攔截 (Failed to fetch)', '瀏覽器無法連線至 Google 伺服器。\n\n可能原因：\n1. API Key 包含無法解析的字元 (系統已嘗試自動過濾空白)。\n2. 您的瀏覽器安裝了擋廣告套件 (如 AdBlock、uBlock) 或開啟了嚴格的隱私防護 (如 Brave 瀏覽器)，攔截了對外的 API 請求，請嘗試暫時關閉。\n3. 您當前的網路 (如公司 VPN) 封鎖了 Google 服務。');
+          } else {
+             showAlert('錯誤', e.message);
+          }
         } finally {
           setIsLoadingModels(false);
         }
@@ -1117,7 +1139,8 @@
             <OnboardingView onComplete={handleOnboardingComplete} showAlert={showAlert} />
           ) : (
             <>
-              <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 md:sticky md:top-0 md:border-b md:mb-8 z-40 shadow-sm md:shadow-none">
+              {/* 5. 導覽列加上 safe-pb 以避開 iPhone 底部的橫線 */}
+              <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 md:sticky md:top-0 md:border-b md:mb-8 z-40 shadow-sm md:shadow-none safe-pb">
                 <div className="max-w-6xl mx-auto px-4">
                   <div className="flex justify-between md:justify-start md:gap-2">
                     <div className="hidden md:flex items-center mr-8 font-bold text-teal-700 text-lg">
@@ -1132,7 +1155,8 @@
                 </div>
               </nav>
 
-              <main className="p-4 max-w-6xl mx-auto mt-4 md:mt-0">
+              {/* 6. 加上 safe-pb 保留主內容底部的安全距離 */}
+              <main className="p-4 max-w-6xl mx-auto mt-4 md:mt-0 safe-pb">
                 {currentView === 'dashboard' && profile && plan && <DashboardView profile={profile} plan={plan} meals={meals} setView={setCurrentView} />}
                 {currentView === 'chat' && profile && plan && <ChatView profile={profile} plan={plan} meals={meals} settings={settings} addMealRecord={addMealRecord} showAlert={showAlert} showConfirm={showConfirm} />}
                 {currentView === 'meals' && <MealView meals={meals} addMealRecord={addMealRecord} deleteMealRecord={deleteMealRecord} />}
