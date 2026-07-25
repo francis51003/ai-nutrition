@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="營養顧問">
+  <meta name="apple-mobile-web-app-title" content="拇指公主">
   <link rel="apple-touch-icon" href="https://placehold.co/180x180/0d9488/ffffff?text=AI">
   
-  <title>AI營養顧問</title>
+  <title>拇指公主</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -47,6 +47,7 @@
     // --- Icons ---
     const Icons = {
       Activity: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>,
+      Edit2: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>,
       Settings: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>,
       MessageSquare: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>,
       Utensils: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path><path d="M7 2v20"></path><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path></svg>,
@@ -67,7 +68,8 @@
       Zap: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>,
       Flame: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path></svg>,
       Sparkles: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path></svg>,
-      ArrowRightCircle: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 16 16 12 12 8"></polyline><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+      ArrowRightCircle: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 16 16 12 12 8"></polyline><line x1="8" y1="12" x2="16" y2="12"></line></svg>,
+      Key: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"></path><path d="m21 2-9.6 9.6"></path><circle cx="7.5" cy="15.5" r="5.5"></circle></svg>
     };
 
     // --- IndexedDB Wrapper ---
@@ -265,7 +267,7 @@
         {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
         <input
           type={type} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled}
-          className="w-full p-2 text-base md:text-sm border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all disabled:bg-stone-100 disabled:text-stone-500"
+          className="w-full p-2 text-base border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all disabled:bg-stone-100 disabled:text-stone-500"
         />
         {hint && <p className="text-xs text-stone-500 mt-1">{hint}</p>}
       </div>
@@ -276,7 +278,7 @@
         {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
         <select
           value={value} onChange={onChange}
-          className="w-full p-2 text-base md:text-sm border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
+          className="w-full p-2 text-base border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
         >
           {options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
@@ -334,7 +336,7 @@
           <div className={`${COLORS.card} rounded-2xl shadow-lg max-w-lg w-full p-6 md:p-8 border border-stone-200`}>
             <div className="flex justify-between items-center mb-6">
               <h2 className={`text-2xl font-bold ${COLORS.primary} flex items-center gap-2`}>
-                <Icons.Utensils className="w-6 h-6" /> AI營養顧問
+                <Icons.Utensils className="w-6 h-6" /> 拇指公主
               </h2>
               <span className="text-sm font-medium text-stone-400">Step {step} of 4</span>
             </div>
@@ -476,7 +478,7 @@
                 <h3 className="text-md font-semibold mb-3 flex items-center gap-2"><Icons.Zap className="w-4 h-4 text-orange-500"/> 額外運動紀錄</h3>
                 <form onSubmit={handleAddExercise} className="flex gap-2 mb-3">
                    <select value={exType} onChange={e=>setExType(e.target.value)} className="p-2 text-sm border border-stone-300 rounded-lg outline-none flex-1">
-                     <option value="跑步">跑步</option><option value="重訓">重訓</option><option value="騎車">騎車</option><option value="走路">走路</option>
+                     <option value="跑步">跑步</option><option value="重訓">重訓</option><option value="騎車">騎車</option><option value="走路">走路</option><option value="爬坡">爬坡</option>
                    </select>
                    <input type="number" placeholder="分鐘" value={exMins} onChange={e=>setExMins(e.target.value)} className="w-20 p-2 text-sm border border-stone-300 rounded-lg outline-none" />
                    <Button type="submit" variant="secondary" className="px-3" disabled={!exMins}>加入</Button>
@@ -517,8 +519,6 @@
     };
 
     // --- AI Logic & Chat View ---
-    
-    // 【核心優化】1. 將情境打包成嚴謹的 JSON 放入 Prompt 中
     const generateSystemPrompt = (profile, plan, dynamicTarget, consumed, todayMeals, settings) => {
       const remainingCals = dynamicTarget - consumed.calories;
       const remainingPro = plan.proteinGrams - consumed.protein;
@@ -579,7 +579,7 @@ ${JSON.stringify(contextData, null, 2)}
       
       const contents = history.map(msg => ({
         role: msg.role === 'ai' ? 'model' : 'user', 
-        parts: [{ text: msg.content || ' ' }]
+        parts: [{ text: (msg.structuredResult ? JSON.stringify(msg.structuredResult) : msg.content) || ' ' }]
       }));
       contents.push({ role: 'user', parts: [{ text: userMessage || ' ' }] });
 
@@ -605,6 +605,12 @@ ${JSON.stringify(contextData, null, 2)}
       const [isLoading, setIsLoading] = useState(false);
       const [error, setError] = useState(null);
       const [apiKey, setApiKey] = useState('');
+      
+      // Password Prompt State
+      const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
+      const [unlockPassword, setUnlockPassword] = useState('');
+      const [encryptedKeyData, setEncryptedKeyData] = useState(null);
+
       const messagesEndRef = useRef(null);
 
       const today = new Date().toISOString().split('T')[0];
@@ -619,10 +625,14 @@ ${JSON.stringify(contextData, null, 2)}
 
       useEffect(() => {
         const loadKey = async () => {
-          if (settings.apiKeyStorageMode === 'session') setApiKey(sessionStorage.getItem('gemini_api_key') || '');
-          else if (settings.apiKeyStorageMode === 'local_encrypted') {
+          if (settings.apiKeyStorageMode === 'session') {
+            setApiKey(sessionStorage.getItem('gemini_api_key') || '');
+          } else if (settings.apiKeyStorageMode === 'local_encrypted') {
             const encrypted = await dbGet('appSettings', 'encryptedKey');
-            if (encrypted) setError("API Key 已加密，請先至設定頁面解鎖，或清除加密設定。");
+            if (encrypted) {
+              setEncryptedKeyData(encrypted);
+              setShowPasswordPrompt(true); // Trigger prompt if encrypted key exists but not unlocked
+            }
           }
         };
         loadKey();
@@ -635,6 +645,19 @@ ${JSON.stringify(contextData, null, 2)}
 
       useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
+      const handleUnlock = async (e) => {
+        e.preventDefault();
+        try {
+          const decrypted = await decryptData(encryptedKeyData, unlockPassword);
+          setApiKey(decrypted);
+          setShowPasswordPrompt(false);
+          setUnlockPassword('');
+          setError(null);
+        } catch (err) {
+          setError("密碼錯誤，無法解鎖 API Key");
+        }
+      };
+
       const handleSend = async (textOverride = null) => {
         const textToSend = textOverride || input.trim();
         if (!textToSend || !apiKey) return;
@@ -645,9 +668,7 @@ ${JSON.stringify(contextData, null, 2)}
 
         try {
           const prompt = generateSystemPrompt(profile, plan, dynamicTarget, consumed, todayMeals, settings);
-          const historyContext = messages.slice(-8).map(m => ({
-            ...m, content: m.role === 'user' ? m.content : (m.structuredResult ? JSON.stringify(m.structuredResult) : (m.content || ' '))
-          }));
+          const historyContext = messages.slice(-8); // Pass messages directly, let callGeminiAPI handle formatting
           
           const responseText = await callGeminiAPI(apiKey, settings.selectedModel, prompt, textToSend, historyContext);
           
@@ -661,6 +682,19 @@ ${JSON.stringify(contextData, null, 2)}
         } catch (err) { setError(err.message); } finally { setIsLoading(false); }
       };
 
+      const handleKeyDown = (e) => {
+        if (e.key === 'Enter') {
+          if (e.shiftKey) {
+            // Shift + Enter: Allow default behavior (new line in textarea)
+            return; 
+          } else {
+            // Enter only: Prevent default new line and send message
+            e.preventDefault();
+            handleSend();
+          }
+        }
+      };
+
       const quickPrompts = ["這餐熱量多少？", "我晚上還能吃什麼？", "今天蛋白質夠嗎？", "幫我平衡一下今天的營養"];
 
       const handleAgenticAction = (msgId, action) => {
@@ -668,7 +702,6 @@ ${JSON.stringify(contextData, null, 2)}
           showConfirm('更新體重', `是否將體重更新為 ${action.value} kg 並重新計算您的營養計畫？`, async () => {
              await updateProfile({ currentWeightKg: Number(action.value) });
              showAlert('成功', '體重與營養計畫已更新完成！');
-             // 標記這個 action 已經執行過，避免重複點擊
              const updatedMsgs = messages.map(m => m.id === msgId ? {...m, actionApplied: true} : m);
              setMessages(updatedMsgs);
              await dbPut('messages', updatedMsgs.find(m => m.id === msgId));
@@ -691,7 +724,6 @@ ${JSON.stringify(contextData, null, 2)}
           <div className="space-y-3 text-sm">
             {res.greeting && <div className="text-stone-700 mb-1">{res.greeting}</div>}
             
-            {/* 【核心優化】2. Agentic UI 攔截器渲染 */}
             {res.proposedAction && res.proposedAction.type !== 'none' && !msg.actionApplied && (
                <div className="bg-teal-50 border border-teal-200 p-3 rounded-lg flex flex-col gap-2">
                  <div className="flex items-start gap-2 text-teal-800 font-medium">
@@ -758,6 +790,23 @@ ${JSON.stringify(contextData, null, 2)}
         );
       };
 
+      if (showPasswordPrompt) {
+        return (
+          <div className="flex flex-col h-[calc(100vh-100px)] max-w-md mx-auto items-center justify-center p-4 animate-fadeIn">
+            <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-200 w-full text-center">
+              <Icons.Key className="w-12 h-12 text-teal-600 mx-auto mb-4" />
+              <h3 className="text-xl font-bold text-stone-800 mb-2">解鎖 API Key</h3>
+              <p className="text-sm text-stone-500 mb-6">您已設定「本機加密保存」，請輸入密碼以解鎖金鑰進行對話。</p>
+              <form onSubmit={handleUnlock}>
+                <Input type="password" placeholder="請輸入解鎖密碼" value={unlockPassword} onChange={e => setUnlockPassword(e.target.value)} />
+                {error && <p className="text-red-500 text-sm mb-4">{error}</p>}
+                <Button type="submit" className="w-full">解鎖並開始對話</Button>
+              </form>
+            </div>
+          </div>
+        )
+      }
+
       return (
         <div className="flex flex-col h-[calc(100vh-100px)] max-w-4xl mx-auto bg-white rounded-2xl shadow-sm overflow-hidden border border-stone-200">
           <div className="bg-stone-100 p-3 text-xs md:text-sm text-stone-600 border-b border-stone-200 flex flex-wrap gap-2 items-center">
@@ -775,7 +824,9 @@ ${JSON.stringify(contextData, null, 2)}
             {messages.map(msg => (
               <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-slideUp`}>
                 <div className={`max-w-[85%] rounded-2xl p-4 ${msg.role === 'user' ? `${COLORS.primaryBg} text-white rounded-br-none` : 'bg-white border border-stone-200 text-stone-800 rounded-bl-none shadow-sm'}`}>
-                  {msg.role === 'ai' ? renderStructuredAI(msg) : <p className="whitespace-pre-wrap">{msg.content}</p>}
+                  {msg.role === 'user' ? (
+                     <p className="whitespace-pre-wrap">{msg.content}</p>
+                  ) : renderStructuredAI(msg)}
                 </div>
               </div>
             ))}
@@ -803,15 +854,16 @@ ${JSON.stringify(contextData, null, 2)}
             )}
             {!apiKey && <div className="text-sm text-orange-700">⚠️ 請先至「設定」頁面輸入 API Key。</div>}
             {error && <div className="text-sm text-red-600">{error}</div>}
-            <div className="flex gap-2">
-              <input
-                type="text" value={input} onChange={e => setInput(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
-                placeholder={apiKey ? "輸入你想吃的食物或問題..." : "無法連線至 AI"}
+            <div className="flex gap-2 items-end">
+              <textarea
+                value={input} onChange={e => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={apiKey ? "輸入你想吃的食物...(Shift+Enter 換行)" : "無法連線至 AI"}
                 disabled={!apiKey || isLoading}
-                className="flex-1 p-3 text-base border border-stone-300 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-stone-50"
+                rows={Math.min(4, input.split('\n').length)}
+                className="flex-1 p-3 text-base border border-stone-300 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-stone-50 resize-none"
               />
-              <Button onClick={()=>handleSend()} disabled={!apiKey || isLoading || !input.trim()}>送出</Button>
+              <Button onClick={()=>handleSend()} disabled={!apiKey || isLoading || !input.trim()} className="mb-[2px]">送出</Button>
             </div>
           </div>
         </div>
@@ -819,9 +871,10 @@ ${JSON.stringify(contextData, null, 2)}
     };
 
     // --- Views: Meals ---
-    const MealView = ({ meals, addMealRecord, deleteMealRecord }) => {
+    const MealView = ({ meals, addMealRecord, deleteMealRecord, updateMealRecord }) => {
       const [foodName, setFoodName] = useState(''); const [calories, setCalories] = useState('');
       const [protein, setProtein] = useState(''); const [fat, setFat] = useState(''); const [carbs, setCarbs] = useState('');
+      const [editingId, setEditingId] = useState(null);
       
       const today = new Date().toISOString().split('T')[0];
       const sortedMeals = [...meals].sort((a,b) => b.createdAt - a.createdAt);
@@ -838,17 +891,44 @@ ${JSON.stringify(contextData, null, 2)}
       const handleQuickAdd = (food) => {
         setFoodName(food.foodName); setCalories(food.calories);
         setProtein(food.protein || ''); setFat(food.fat || ''); setCarbs(food.carbohydrates || '');
+        setEditingId(null);
+      };
+
+      const handleEdit = (meal) => {
+        setFoodName(meal.foodName); setCalories(meal.calories);
+        setProtein(meal.protein || ''); setFat(meal.fat || ''); setCarbs(meal.carbohydrates || '');
+        setEditingId(meal.id);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
+      const handleCancelEdit = () => {
+        setFoodName(''); setCalories(''); setProtein(''); setFat(''); setCarbs('');
+        setEditingId(null);
       };
 
       const handleSave = async (e) => {
         e.preventDefault();
         if(!foodName || !calories) return;
-        const newMeal = {
-          id: Date.now().toString(), date: today, mealType: '自訂', foodName, portionDescription: '1份',
-          calories: Number(calories), protein: Number(protein || 0), fat: Number(fat || 0), carbohydrates: Number(carbs || 0),
-          isEstimated: false, createdAt: Date.now()
-        };
-        await addMealRecord(newMeal);
+        
+        if (editingId) {
+          const updatedMeal = {
+            ...meals.find(m => m.id === editingId),
+            foodName,
+            calories: Number(calories),
+            protein: Number(protein || 0),
+            fat: Number(fat || 0),
+            carbohydrates: Number(carbs || 0),
+          };
+          await updateMealRecord(updatedMeal);
+          setEditingId(null);
+        } else {
+          const newMeal = {
+            id: Date.now().toString(), date: today, mealType: '自訂', foodName, portionDescription: '1份',
+            calories: Number(calories), protein: Number(protein || 0), fat: Number(fat || 0), carbohydrates: Number(carbs || 0),
+            isEstimated: false, createdAt: Date.now()
+          };
+          await addMealRecord(newMeal);
+        }
         setFoodName(''); setCalories(''); setProtein(''); setFat(''); setCarbs('');
       };
 
@@ -856,7 +936,10 @@ ${JSON.stringify(contextData, null, 2)}
         <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="md:col-span-1">
             <form onSubmit={handleSave} className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 sticky top-6`}>
-               <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><Icons.Plus className="w-5 h-5"/> 新增紀錄</h3>
+               <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+                 {editingId ? <Icons.Edit2 className="w-5 h-5"/> : <Icons.Plus className="w-5 h-5"/>} 
+                 {editingId ? '編輯紀錄' : '新增紀錄'}
+               </h3>
                
                {frequentFoods.length > 0 && (
                  <div className="mb-4">
@@ -878,7 +961,14 @@ ${JSON.stringify(contextData, null, 2)}
                  <Input label="脂肪" type="number" value={fat} onChange={(e)=>setFat(e.target.value)} placeholder="g" />
                  <Input label="碳水" type="number" value={carbs} onChange={(e)=>setCarbs(e.target.value)} placeholder="g" />
                </div>
-               <Button type="submit" className="w-full mt-2" disabled={!foodName || !calories}>儲存紀錄</Button>
+               <div className="flex gap-2 mt-2">
+                 <Button type="submit" className="flex-1" disabled={!foodName || !calories}>
+                   {editingId ? '更新紀錄' : '儲存紀錄'}
+                 </Button>
+                 {editingId && (
+                   <Button type="button" variant="secondary" onClick={handleCancelEdit}>取消</Button>
+                 )}
+               </div>
             </form>
           </div>
           <div className="md:col-span-2 space-y-4">
@@ -897,7 +987,10 @@ ${JSON.stringify(contextData, null, 2)}
                   </div>
                   <div className="flex items-center gap-4">
                     <div className="font-bold text-teal-700 text-lg">{m.calories} <span className="text-xs font-normal text-stone-500">kcal</span></div>
-                    <button onClick={() => deleteMealRecord(m.id)} className="p-2 text-stone-300 hover:text-red-500 transition-colors"><Icons.Trash2 className="w-5 h-5"/></button>
+                    <div className="flex gap-1">
+                      <button onClick={() => handleEdit(m)} className="p-2 text-stone-300 hover:text-teal-600 transition-colors"><Icons.Edit2 className="w-5 h-5"/></button>
+                      <button onClick={() => deleteMealRecord(m.id)} className="p-2 text-stone-300 hover:text-red-500 transition-colors"><Icons.Trash2 className="w-5 h-5"/></button>
+                    </div>
                   </div>
                 </div>
               ))
@@ -1133,7 +1226,6 @@ ${JSON.stringify(contextData, null, 2)}
         setProfile(p); setPlan(pl); setSettings(s); setCurrentView('dashboard');
       };
 
-      // 【核心優化】在主元件將 updateProfile 傳遞下去給 ChatView
       const updateProfile = async (updates) => {
         if (!profile) return;
         const newProfile = { ...profile, ...updates, updatedAt: Date.now() };
@@ -1148,6 +1240,10 @@ ${JSON.stringify(contextData, null, 2)}
       const deleteMealRecord = async (id) => {
         await dbDelete('mealRecords', id); setMeals(meals.filter(m => m.id !== id));
       };
+      const updateMealRecord = async (updatedMeal) => {
+        await dbPut('mealRecords', updatedMeal);
+        setMeals(meals.map(m => m.id === updatedMeal.id ? updatedMeal : m));
+      };
       const addExerciseRecord = async (ex) => {
         await dbPut('exerciseRecords', ex); setExercises([...exercises, ex]);
       };
@@ -1158,7 +1254,10 @@ ${JSON.stringify(contextData, null, 2)}
           let apiKey = '';
           if (settings.apiKeyStorageMode === 'session') apiKey = sessionStorage.getItem('gemini_api_key');
           else if (settings.apiKeyStorageMode === 'local_encrypted') {
-            apiKey = sessionStorage.getItem('gemini_api_key'); 
+             // In a real app we'd need to decrypt here if it wasn't kept in memory, 
+             // but for this flow we assume they've unlocked it in chat already or we ask them to go to settings.
+             showAlert("提示", "若使用加密保存，請先至聊天室解鎖 API Key 再執行此功能。");
+             return;
           }
           if(!apiKey) throw new Error("請先在設定中輸入 API Key，並選擇「工作階段保存」");
 
@@ -1238,7 +1337,7 @@ ${JSON.stringify(contextData, null, 2)}
                 <div className="max-w-6xl mx-auto px-4">
                   <div className="flex justify-between md:justify-start md:gap-2">
                     <div className="hidden md:flex items-center mr-8 font-bold text-teal-700 text-lg">
-                      <Icons.Utensils className="w-6 h-6 mr-2" /> 營養顧問
+                      <Icons.Utensils className="w-6 h-6 mr-2" /> 拇指公主
                     </div>
                     <NavButton id="dashboard" icon={Icons.Activity} label="總覽" />
                     <NavButton id="chat" icon={Icons.MessageSquare} label="AI 顧問" />
@@ -1251,7 +1350,7 @@ ${JSON.stringify(contextData, null, 2)}
               <main className="p-4 max-w-6xl mx-auto mt-4 md:mt-0 safe-pb">
                 {currentView === 'dashboard' && profile && plan && <DashboardView profile={profile} plan={plan} meals={meals} exercises={exercises} addExerciseRecord={addExerciseRecord} generateWeeklyReview={generateWeeklyReview} setView={setCurrentView} />}
                 {currentView === 'chat' && profile && plan && <ChatView profile={profile} plan={plan} meals={meals} exercises={exercises} settings={settings} addMealRecord={addMealRecord} updateProfile={updateProfile} showAlert={showAlert} showConfirm={showConfirm} />}
-                {currentView === 'meals' && <MealView meals={meals} addMealRecord={addMealRecord} deleteMealRecord={deleteMealRecord} />}
+                {currentView === 'meals' && <MealView meals={meals} addMealRecord={addMealRecord} deleteMealRecord={deleteMealRecord} updateMealRecord={updateMealRecord} />}
                 {currentView === 'settings' && profile && <SettingsView settings={settings} setSettings={setSettings} profile={profile} updateProfile={updateProfile} refreshApp={loadData} showAlert={showAlert} showConfirm={showConfirm} />}
               </main>
             </>
