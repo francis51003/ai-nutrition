@@ -341,11 +341,11 @@
                   <span><strong>隱私保證：</strong>本工具為純前端架構。您的所有健康資料<strong>僅保存在目前的瀏覽器中</strong>，絕不上傳至任何雲端資料庫。</span>
                 </p>
                 <div className="grid grid-cols-2 gap-4">
-                  <Input label="年齡" type="number" value={profile.age} onChange={(e) => update('age', Number(e.target.value))} />
+                  <Input label="年齡" type="number" value={profile.age === '' ? '' : profile.age} onChange={(e) => update('age', e.target.value === '' ? '' : Number(e.target.value))} />
                   <Select label="生理性別" value={profile.biologicalSex} onChange={(e) => update('biologicalSex', e.target.value)}
                     options={[{label: '男性', value: 'male'}, {label: '女性', value: 'female'}, {label: '不提供 (中性估算)', value: 'neutral'}]} />
-                  <Input label="身高 (cm)" type="number" value={profile.heightCm} onChange={(e) => update('heightCm', Number(e.target.value))} />
-                  <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg} onChange={(e) => update('currentWeightKg', Number(e.target.value))} />
+                  <Input label="身高 (cm)" type="number" value={profile.heightCm === '' ? '' : profile.heightCm} onChange={(e) => update('heightCm', e.target.value === '' ? '' : Number(e.target.value))} />
+                  <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg === '' ? '' : profile.currentWeightKg} onChange={(e) => update('currentWeightKg', e.target.value === '' ? '' : Number(e.target.value))} />
                 </div>
               </div>
             )}
@@ -353,7 +353,7 @@
             {step === 2 && (
               <div className="animate-fadeIn">
                 <h3 className="text-xl font-semibold mb-4 text-stone-800">目標設定</h3>
-                <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg} onChange={(e) => update('targetWeightKg', Number(e.target.value))} />
+                <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg === '' ? '' : profile.targetWeightKg} onChange={(e) => update('targetWeightKg', e.target.value === '' ? '' : Number(e.target.value))} />
                 <Select label="主要目標" value={profile.primaryGoal} onChange={(e) => update('primaryGoal', e.target.value)}
                   options={[
                     {label: '減脂 / 減重', value: 'fat_loss'}, {label: '維持體重 / 體態重組', value: 'maintain'}, {label: '增肌 / 增重', value: 'muscle_gain'}
@@ -373,8 +373,8 @@
                     {label: '中度活動 (常走動、站立)', value: 'moderate'}, {label: '高度活動 (勞力工作)', value: 'high'}
                   ]} />
                 <div className="grid grid-cols-2 gap-4">
-                  <Input label="每週運動次數" type="number" value={profile.workoutsPerWeek} onChange={(e) => update('workoutsPerWeek', Number(e.target.value))} />
-                  <Input label="每次時間 (分鐘)" type="number" value={profile.workoutDurationMinutes} onChange={(e) => update('workoutDurationMinutes', Number(e.target.value))} />
+                  <Input label="每週運動次數" type="number" value={profile.workoutsPerWeek === '' ? '' : profile.workoutsPerWeek} onChange={(e) => update('workoutsPerWeek', e.target.value === '' ? '' : Number(e.target.value))} />
+                  <Input label="每次時間 (分鐘)" type="number" value={profile.workoutDurationMinutes === '' ? '' : profile.workoutDurationMinutes} onChange={(e) => update('workoutDurationMinutes', e.target.value === '' ? '' : Number(e.target.value))} />
                 </div>
                 <Select label="運動強度" value={profile.workoutIntensity} onChange={(e) => update('workoutIntensity', e.target.value)}
                   options={[{label: '低 (散步、瑜珈)', value: 'low'}, {label: '中 (慢跑、一般重訓)', value: 'medium'}, {label: '高 (HIIT、高強度重訓)', value: 'high'}]} />
@@ -523,9 +523,9 @@
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       
       const contents = history.map(msg => ({
-        role: msg.role === 'ai' ? 'model' : 'user', parts: [{ text: msg.content }]
+        role: msg.role === 'ai' ? 'model' : 'user', parts: [{ text: msg.content || ' ' }]
       }));
-      contents.push({ role: 'user', parts: [{ text: userMessage }] });
+      contents.push({ role: 'user', parts: [{ text: userMessage || ' ' }] });
 
       const payload = {
         systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -590,7 +590,11 @@
         try {
           const prompt = generateSystemPrompt(profile, plan, consumed, todayMeals, settings);
           // Limit history context to avoid token bloat
-          const historyContext = newMessages.slice(-10).map(m => ({...m, content: m.role === 'user' ? m.content : JSON.stringify(m.structuredResult)}));
+          // 修正：使用 messages (不含最新輸入) 以免重複，並確保沒有 JSON 結構的舊對話不會變成 undefined
+          const historyContext = messages.slice(-10).map(m => ({
+            ...m, 
+            content: m.role === 'user' ? m.content : (m.structuredResult ? JSON.stringify(m.structuredResult) : (m.content || ' '))
+          }));
           
           const responseText = await callGeminiAPI(apiKey, settings.selectedModel, prompt, input, historyContext);
           
@@ -844,6 +848,9 @@
       const [tempKey, setTempKey] = useState(''); const [showKey, setShowKey] = useState(false);
       const [unlockPassword, setUnlockPassword] = useState(''); const [models, setModels] = useState(settings.availableModels || []);
       const [message, setMessage] = useState({ type: '', text: '' });
+      const [isLoadingModels, setIsLoadingModels] = useState(false);
+      const [localWeight, setLocalWeight] = useState(profile.currentWeightKg?.toString() || '');
+      const [localTarget, setLocalTarget] = useState(profile.targetWeightKg?.toString() || '');
       const fileInputRef = useRef(null);
 
       useEffect(() => {
@@ -852,6 +859,34 @@
 
       const saveSettings = async (newSettings) => {
         await dbPut('appSettings', newSettings); setSettings(newSettings);
+      };
+
+      const fetchModels = async () => {
+        let keyToUse = tempKey;
+        if (!keyToUse && settings.apiKeyStorageMode === 'session') keyToUse = sessionStorage.getItem('gemini_api_key');
+        if (!keyToUse) {
+          showAlert('錯誤', '請先輸入並設定 API Key 才能取得模型清單');
+          return;
+        }
+        
+        setIsLoadingModels(true);
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${keyToUse}`);
+          if (!res.ok) throw new Error("API Key 無效或網路連線錯誤");
+          const data = await res.json();
+          
+          const validModels = data.models
+            .filter(m => m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => m.name.replace('models/', ''));
+          
+          setModels(validModels);
+          saveSettings({ ...settings, availableModels: validModels, modelListUpdatedAt: Date.now() });
+          showAlert('成功', '模型清單更新成功');
+        } catch (e) {
+          showAlert('錯誤', e.message);
+        } finally {
+          setIsLoadingModels(false);
+        }
       };
 
       const handleSaveApiKey = async (mode) => {
@@ -918,10 +953,40 @@
           <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
             <h3 className="text-lg font-semibold mb-4">更新個人體重資料</h3>
             <div className="flex gap-4 items-end">
-              <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg} onChange={(e)=>updateProfile('currentWeightKg', Number(e.target.value))} />
-              <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg} onChange={(e)=>updateProfile('targetWeightKg', Number(e.target.value))} />
+              <Input label="目前體重 (kg)" type="number" value={localWeight} onChange={(e)=>setLocalWeight(e.target.value)} />
+              <Input label="目標體重 (kg)" type="number" value={localTarget} onChange={(e)=>setLocalTarget(e.target.value)} />
+              <Button onClick={() => {
+                const w = Number(localWeight);
+                const t = Number(localTarget);
+                if (w > 0) updateProfile('currentWeightKg', w);
+                if (t > 0) updateProfile('targetWeightKg', t);
+                showAlert('成功', '體重資料已更新，並已重新計算您的營養計畫。');
+              }} className="mb-4 whitespace-nowrap">更新</Button>
             </div>
             <p className="text-xs text-stone-500">提示：修改體重後，系統會自動重新計算您的熱量與營養計畫。</p>
+          </div>
+
+          <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
+            <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Icons.Settings className="w-5 h-5 text-teal-600"/> AI 模型與顧問設定</h3>
+            <div className="flex flex-col md:flex-row gap-4 items-end mb-4">
+              <div className="flex-1 w-full">
+                <Select 
+                  label="選擇 Gemini 模型" 
+                  value={settings.selectedModel} 
+                  onChange={e => saveSettings({...settings, selectedModel: e.target.value})}
+                  options={models.length > 0 ? models.map(m => ({label: m, value: m})) : [{label: 'gemini-1.5-flash', value: 'gemini-1.5-flash'}, {label: 'gemini-1.5-pro', value: 'gemini-1.5-pro'}]}
+                />
+              </div>
+              <Button variant="outline" onClick={fetchModels} disabled={isLoadingModels} className="mb-4 whitespace-nowrap">
+                <Icons.RefreshCw className={`w-4 h-4 ${isLoadingModels ? 'animate-spin' : ''}`} /> 更新模型清單
+              </Button>
+            </div>
+            <Select 
+              label="顧問語氣" 
+              value={settings.advisorTone} 
+              onChange={e => saveSettings({...settings, advisorTone: e.target.value})}
+              options={[{label: '鼓勵型', value: 'encouraging'}, {label: '直接型 (預設)', value: 'direct'}, {label: '嚴格型', value: 'strict'}]}
+            />
           </div>
 
           <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
