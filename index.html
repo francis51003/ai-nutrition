@@ -330,7 +330,7 @@
 
                     {/* Main Content Area */}
                     <main className="flex-1 overflow-y-auto p-4 pb-24">
-                        {(!profile && activeTab !== 'settings') ? (
+                        {(!profile && activeTab !== 'settings' && activeTab !== 'profile') ? (
                             <div className="text-center mt-20">
                                 <Icon path={Icons.User} className="w-16 h-16 mx-auto text-brand-200 mb-4" />
                                 <h2 className="text-lg font-bold text-base-800 mb-2">歡迎使用 AI 營養顧問</h2>
@@ -469,17 +469,18 @@
             const settings = await DB.get('settings', 'api');
             if (settings && settings.mode === 'encrypted' && settings.cryptoData) {
                 const pwd = prompt("請輸入您的設定密碼以解密 API Key：");
-                if (!pwd) throw new Error("未提供密碼");
+                if (!pwd) throw new Error("未提供密碼，無法解密 API Key。");
                 try {
                     const decrypted = await CryptoUtils.decrypt(settings.cryptoData, pwd);
                     globalApiKeyMem = decrypted; // Cache in memory for this session
                     return decrypted;
                 } catch (e) {
                     alert("密碼錯誤，解密失敗！");
-                    throw e;
+                    throw new Error("API Key 解密失敗。");
                 }
             }
-            throw new Error("未設定 API Key，請至「系統設定」設定。");
+            // 這裡改成更友善、明顯的錯誤提示
+            throw new Error("⚠️ 未設定 API Key！請先點擊下方「設定」選單，輸入您的 Gemini API Key 才能開始對話。");
         };
 
         const Chat = ({ profile, plan, meals, loadData }) => {
@@ -544,17 +545,27 @@
 
                     if (!response.ok) {
                         const err = await response.json();
-                        throw new Error(err.error?.message || "API 請求失敗");
+                        throw new Error(`API 錯誤: ${err.error?.message || response.statusText}`);
                     }
 
                     const data = await response.json();
-                    const jsonText = data.candidates[0].content.parts[0].text;
-                    const result = JSON.parse(jsonText);
+                    let jsonText = data.candidates[0].content.parts[0].text;
+                    
+                    // 【修復核心】：利用正則表達式清除 AI 有時候會多嘴回傳的 ```json 與 ``` 標籤
+                    jsonText = jsonText.replace(/```(?:json)?\n?/gi, '').replace(/```/g, '').trim();
+                    
+                    let result;
+                    try {
+                        result = JSON.parse(jsonText);
+                    } catch (parseError) {
+                        console.error("JSON 解析失敗，原始字串:", jsonText);
+                        throw new Error("AI 回傳的資料格式無法解析，請再試一次。");
+                    }
                     
                     setMessages(prev => [...prev, { role: 'model', data: result }]);
 
                 } catch (error) {
-                    setMessages(prev => [...prev, { role: 'model', content: `發生錯誤: ${error.message}` }]);
+                    setMessages(prev => [...prev, { role: 'model', content: `❌ ${error.message}` }]);
                 } finally {
                     setLoading(false);
                 }
@@ -580,7 +591,7 @@
                             <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                                 <div className={`max-w-[85%] rounded-2xl p-4 ${msg.role === 'user' ? 'bg-brand-600 text-white rounded-br-sm' : 'bg-white border border-base-200 shadow-sm rounded-bl-sm'}`}>
                                     {msg.content ? (
-                                        <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                                        <p className="text-sm whitespace-pre-wrap leading-relaxed">{msg.content}</p>
                                     ) : msg.data ? (
                                         <div className="space-y-3">
                                             <div className="flex items-center space-x-2 border-b border-base-100 pb-2">
@@ -775,7 +786,6 @@
                         if (data.plan) await DB.put('plan', data.plan);
                         if (data.meals) {
                             for (let m of data.meals) {
-                                // Strip DB-generated ID to allow auto-increment, or keep it. We will delete old ones to be safe
                                 delete m.id;
                                 await DB.put('meals', m);
                             }
