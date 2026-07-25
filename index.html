@@ -1,1015 +1,1085 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { 
-  Activity, User, Settings as SettingsIcon, MessageSquare, 
-  Utensils, TrendingUp, ShieldCheck, Download, Upload, 
-  Trash2, RefreshCw, Eye, EyeOff, Save, Play, Square, 
-  AlertTriangle, CheckCircle, Info, ChevronRight, Plus
+import {
+Activity, User, Settings as SettingsIcon, MessageSquare,
+Utensils, TrendingUp, ShieldCheck, Download, Upload,
+Trash2, RefreshCw, Eye, EyeOff, Save, AlertTriangle,
+CheckCircle, Info, ChevronRight, Plus, Calendar, Edit3, X
 } from 'lucide-react';
 
-// --- Constants & Defaults ---
+/* STREAMING_CHUNK: 定義全域型別與常數 */
+// --- Types & Interfaces ---
+export interface Profile {
+age: number; biologicalSex: 'male' | 'female' | 'neutral'; heightCm: number; currentWeightKg: number; targetWeightKg: number;
+bodyFatPercent: number; waistCm: number; workActivityLevel: 'sedentary' | 'light' | 'moderate' | 'high' | 'extreme';
+dailyActivityLevel: 'sedentary' | 'light' | 'moderate' | 'high' | 'extreme';
+workoutsPerWeek: number; workoutTypes: string; workoutDurationMinutes: number; workoutIntensity: 'low' | 'medium' | 'high';
+primaryGoal: 'fat_loss' | 'weight_loss' | 'muscle_gain' | 'maintain' | 'recomp';
+goalSpeed: 'conservative' | 'normal' | 'aggressive';
+dietaryPreferences: string; avoidedFoods: string; allergies: string; healthRestrictions: string;
+createdAt: number; updatedAt: number;
+}
+
+export interface NutritionPlan {
+bmr: number; tdee: number; targetCalories: number; calorieAdjustment: number;
+proteinGrams: number; fatGrams: number; carbohydrateGrams: number;
+estimatedWeeklyWeightChange: number; estimatedWeeksToGoal: number;
+calculationMethod: string; calculationVersion: number; lastCalculatedAt: number; isManualOverride: boolean;
+}
+
+export interface MealRecord {
+id: string; date: string; mealType: string; foodName: string; portionDescription: string;
+calories: number; protein: number; fat: number; carbohydrates: number;
+isEstimated: boolean; createdAt: number;
+}
+
+export interface WeightRecord {
+id: string; date: string; weightKg: number; bodyFatPercent?: number; waistCm?: number; note?: string;
+}
+
+export interface Message {
+id: string; role: 'user' | 'ai' | 'system'; content: string;
+structuredResult?: any; createdAt: number;
+}
+
+export interface AppSettings {
+selectedModel: string; availableModels: string[]; modelListUpdatedAt: number | null;
+advisorTone: 'encouraging' | 'direct' | 'strict'; praiseLevel: 'low' | 'medium' | 'high';
+criticismLevel: 'low' | 'medium' | 'high'; mealScoringEnabled: boolean; theme: 'light' | 'dark';
+apiKeyStorageMode: 'none' | 'session' | 'local_encrypted';
+}
+
 const DB_NAME = 'AINutritionAdvisorDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const COLORS = {
-  bg: 'bg-stone-50',
-  primary: 'text-teal-700',
-  primaryBg: 'bg-teal-600',
-  primaryHover: 'hover:bg-teal-700',
-  warn: 'text-orange-700',
-  warnBg: 'bg-orange-600',
-  text: 'text-stone-800',
-  textLight: 'text-stone-500',
-  border: 'border-stone-200',
-  card: 'bg-white'
+bg: 'bg-stone-50', primary: 'text-teal-700', primaryBg: 'bg-teal-600', primaryHover: 'hover:bg-teal-700',
+warn: 'text-orange-700', warnBg: 'bg-orange-600', text: 'text-stone-800', textLight: 'text-stone-500',
+border: 'border-stone-200', card: 'bg-white'
 };
 
-const DEFAULT_SETTINGS = {
-  selectedModel: 'gemini-1.5-flash',
-  availableModels: [],
-  modelListUpdatedAt: null,
-  advisorTone: 'direct',
-  praiseLevel: 'medium',
-  criticismLevel: 'medium',
-  mealScoringEnabled: true,
-  theme: 'light',
-  apiKeyStorageMode: 'none', // none, session, local_encrypted
+const DEFAULT_SETTINGS: AppSettings = {
+selectedModel: 'gemini-1.5-flash', availableModels: [], modelListUpdatedAt: null, advisorTone: 'direct',
+praiseLevel: 'medium', criticismLevel: 'medium', mealScoringEnabled: true, theme: 'light', apiKeyStorageMode: 'none'
 };
 
-const DEFAULT_PROFILE = {
-  age: 30, biologicalSex: 'male', heightCm: 170, currentWeightKg: 70, targetWeightKg: 65,
-  bodyFatPercent: 20, waistCm: 80, workActivityLevel: 'light', dailyActivityLevel: 'light',
-  workoutsPerWeek: 3, workoutTypes: '重訓, 有氧', workoutDurationMinutes: 45, workoutIntensity: 'medium',
-  primaryGoal: 'fat_loss', goalSpeed: 'normal', dietaryPreferences: 'balanced',
-  avoidedFoods: '', allergies: '', healthRestrictions: '',
-  createdAt: Date.now(), updatedAt: Date.now()
-};
-
+/* STREAMING_CHUNK: 初始化 IndexedDB 資料庫封裝 */
 // --- IndexedDB Wrapper ---
-const initDB = () => {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
-    request.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains('profile')) db.createObjectStore('profile');
-      if (!db.objectStoreNames.contains('nutritionPlan')) db.createObjectStore('nutritionPlan');
-      if (!db.objectStoreNames.contains('weightRecords')) db.createObjectStore('weightRecords', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('mealRecords')) db.createObjectStore('mealRecords', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('conversations')) db.createObjectStore('conversations', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('messages')) db.createObjectStore('messages', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('appSettings')) db.createObjectStore('appSettings');
-    };
-  });
+const initDB = (): Promise => {
+return new Promise((resolve, reject) => {
+const request = indexedDB.open(DB_NAME, DB_VERSION);
+request.onerror = () => reject(request.error);
+request.onsuccess = () => resolve(request.result);
+request.onupgradeneeded = (e: IDBVersionChangeEvent) => {
+const db = (e.target as IDBOpenDBRequest).result;
+if (!db.objectStoreNames.contains('profile')) db.createObjectStore('profile');
+if (!db.objectStoreNames.contains('nutritionPlan')) db.createObjectStore('nutritionPlan');
+if (!db.objectStoreNames.contains('weightRecords')) db.createObjectStore('weightRecords', { keyPath: 'id' });
+if (!db.objectStoreNames.contains('mealRecords')) db.createObjectStore('mealRecords', { keyPath: 'id' });
+if (!db.objectStoreNames.contains('conversations')) db.createObjectStore('conversations', { keyPath: 'id' });
+if (!db.objectStoreNames.contains('messages')) db.createObjectStore('messages', { keyPath: 'id' });
+if (!db.objectStoreNames.contains('appSettings')) db.createObjectStore('appSettings');
+};
+});
 };
 
-const dbGet = async (storeName, key = 'data') => {
-  const db = await initDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(storeName, 'readonly');
-    const store = transaction.objectStore(storeName);
-    const request = key === 'ALL' ? store.getAll() : store.get(key);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+const dbGet = async (storeName: string, key: string = 'data'): Promise => {
+const db = await initDB();
+return new Promise((resolve, reject) => {
+const transaction = db.transaction(storeName, 'readonly');
+const store = transaction.objectStore(storeName);
+const request = key === 'ALL' ? store.getAll() : store.get(key);
+request.onsuccess = () => resolve(request.result);
+request.onerror = () => reject(request.error);
+});
 };
 
-const dbPut = async (storeName, data, key = 'data') => {
-  const db = await initDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(storeName, 'readwrite');
-    const store = transaction.objectStore(storeName);
-    const request = key ? store.put(data, key) : store.put(data);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+const dbPut = async (storeName: string, data: any, key: string = 'data'): Promise => {
+const db = await initDB();
+return new Promise((resolve, reject) => {
+const transaction = db.transaction(storeName, 'readwrite');
+const store = transaction.objectStore(storeName);
+const request = key && !store.keyPath ? store.put(data, key) : store.put(data);
+request.onsuccess = () => resolve(request.result);
+request.onerror = () => reject(request.error);
+});
+};
+
+const dbDelete = async (storeName: string, key: string): Promise => {
+const db = await initDB();
+return new Promise((resolve, reject) => {
+const transaction = db.transaction(storeName, 'readwrite');
+const store = transaction.objectStore(storeName);
+const request = store.delete(key);
+request.onsuccess = () => resolve(request.result);
+request.onerror = () => reject(request.error);
+});
 };
 
 const dbDeleteAll = async () => {
-  const db = await initDB();
-  const stores = ['profile', 'nutritionPlan', 'weightRecords', 'mealRecords', 'conversations', 'messages', 'appSettings'];
-  for (const storeName of stores) {
-    await new Promise((resolve) => {
-      const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).clear().onsuccess = resolve;
-    });
-  }
+const db = await initDB();
+const stores = ['profile', 'nutritionPlan', 'weightRecords', 'mealRecords', 'conversations', 'messages', 'appSettings'];
+for (const storeName of stores) {
+await new Promise((resolve) => {
+const tx = db.transaction(storeName, 'readwrite');
+tx.objectStore(storeName).clear().onsuccess = resolve;
+});
+}
 };
 
-// --- Web Crypto API (AES-GCM for API Key) ---
-const getCryptoKey = async (password, salt) => {
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveBits', 'deriveKey']
-  );
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
-    keyMaterial, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']
-  );
-};
-
-const encryptData = async (text, password) => {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await getCryptoKey(password, salt);
-  const enc = new TextEncoder();
-  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(text));
-  return {
-    ciphertext: Array.from(new Uint8Array(encrypted)),
-    salt: Array.from(salt),
-    iv: Array.from(iv)
-  };
-};
-
-const decryptData = async (encryptedObj, password) => {
-  try {
-    const key = await getCryptoKey(password, new Uint8Array(encryptedObj.salt));
-    const decrypted = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(encryptedObj.iv) },
-      key, new Uint8Array(encryptedObj.ciphertext)
-    );
-    return new TextDecoder().decode(decrypted);
-  } catch (e) {
-    throw new Error('解密失敗，密碼可能錯誤');
-  }
-};
-
-// --- Nutrition Math ---
-const calculateNutrition = (profile) => {
-  // 1. BMR (Mifflin-St Jeor)
-  let bmr = 0;
-  if (profile.biologicalSex === 'male') {
-    bmr = (10 * profile.currentWeightKg) + (6.25 * profile.heightCm) - (5 * profile.age) + 5;
-  } else if (profile.biologicalSex === 'female') {
-    bmr = (10 * profile.currentWeightKg) + (6.25 * profile.heightCm) - (5 * profile.age) - 161;
-  } else {
-    // 中性估算 (平均)
-    bmr = (10 * profile.currentWeightKg) + (6.25 * profile.heightCm) - (5 * profile.age) - 78;
-  }
-
-  // 2. Activity Multiplier (TDEE)
-  const activityMultipliers = {
-    sedentary: 1.2, light: 1.375, moderate: 1.55, high: 1.725, extreme: 1.9
-  };
-  let tdee = bmr * (activityMultipliers[profile.dailyActivityLevel] || 1.375);
-
-  // 3. Goal Adjustment
-  let targetCalories = tdee;
-  let proteinGrams = 0, fatGrams = 0, carbohydrateGrams = 0;
-  let estimatedWeeklyWeightChange = 0; // kg
-
-  const speedMultipliers = { conservative: 0.5, normal: 1, aggressive: 1.5 };
-  const speedFlag = speedMultipliers[profile.goalSpeed] || 1;
-
-  if (profile.primaryGoal === 'fat_loss' || profile.primaryGoal === 'weight_loss') {
-    let deficit = 500 * speedFlag;
-    // 安全限制：赤字不超過 TDEE 25%，熱量不低於 BMR * 0.9 (或女性1200/男性1500)
-    const maxDeficit = tdee * 0.25;
-    if (deficit > maxDeficit) deficit = maxDeficit;
-    
-    targetCalories = tdee - deficit;
-    const minCalories = profile.biologicalSex === 'female' ? 1200 : 1500;
-    if (targetCalories < Math.max(bmr * 0.9, minCalories)) {
-      targetCalories = Math.max(bmr * 0.9, minCalories);
-    }
-    estimatedWeeklyWeightChange = -((tdee - targetCalories) * 7) / 7700;
-    
-    // Macros (蛋白質較高保留肌肉)
-    proteinGrams = profile.currentWeightKg * (profile.workoutsPerWeek >= 3 ? 2.0 : 1.6);
-    fatGrams = (targetCalories * 0.25) / 9; // 25% from fat
-    carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
-
-  } else if (profile.primaryGoal === 'muscle_gain' || profile.primaryGoal === 'weight_gain') {
-    let surplus = 300 * speedFlag;
-    targetCalories = tdee + surplus;
-    estimatedWeeklyWeightChange = ((targetCalories - tdee) * 7) / 7700;
-    
-    proteinGrams = profile.currentWeightKg * 1.8;
-    fatGrams = (targetCalories * 0.25) / 9;
-    carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
-  } else {
-    // Maintain / Recomp
-    targetCalories = tdee;
-    proteinGrams = profile.currentWeightKg * 1.8;
-    fatGrams = (targetCalories * 0.3) / 9;
-    carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
-  }
-
-  // Safety checks for macros
-  if (carbohydrateGrams < 0) carbohydrateGrams = 50; 
-
-  const estimatedWeeksToGoal = profile.targetWeightKg !== profile.currentWeightKg && estimatedWeeklyWeightChange !== 0 
-    ? Math.abs(profile.targetWeightKg - profile.currentWeightKg) / Math.abs(estimatedWeeklyWeightChange)
-    : 0;
-
-  return {
-    bmr: Math.round(bmr),
-    tdee: Math.round(tdee),
-    targetCalories: Math.round(targetCalories),
-    calorieAdjustment: Math.round(targetCalories - tdee),
-    proteinGrams: Math.round(proteinGrams),
-    fatGrams: Math.round(fatGrams),
-    carbohydrateGrams: Math.round(carbohydrateGrams),
-    estimatedWeeklyWeightChange,
-    estimatedWeeksToGoal: Math.round(estimatedWeeksToGoal),
-    calculationMethod: 'mifflin_st_jeor',
-    lastCalculatedAt: Date.now()
-  };
-};
-
-// --- UI Components ---
-const Modal = ({ isOpen, title, children, onClose }) => {
-  if (!isOpen) return null;
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className={`${COLORS.card} rounded-xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto`}>
-        <div className="flex justify-between items-center p-4 border-b border-stone-200">
-          <h3 className={`font-bold text-lg ${COLORS.text}`}>{title}</h3>
-          <button onClick={onClose} className="text-stone-400 hover:text-stone-600">×</button>
-        </div>
-        <div className="p-4">{children}</div>
-      </div>
-    </div>
-  );
-};
-
-const Button = ({ children, onClick, variant = 'primary', className = '', disabled = false, type="button" }) => {
-  const base = "px-4 py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2";
-  const variants = {
-    primary: `${COLORS.primaryBg} text-white ${COLORS.primaryHover} disabled:opacity-50`,
-    secondary: `bg-stone-200 ${COLORS.text} hover:bg-stone-300 disabled:opacity-50`,
-    outline: `border-2 border-teal-600 ${COLORS.primary} hover:bg-teal-50 disabled:opacity-50`,
-    danger: `${COLORS.warnBg} text-white hover:bg-orange-700 disabled:opacity-50`
-  };
-  return (
-    <button type={type} onClick={onClick} disabled={disabled} className={`${base} ${variants[variant]} ${className}`}>
-      {children}
-    </button>
-  );
-};
-
-const Input = ({ label, type = 'text', value, onChange, placeholder, hint }) => (
-  <div className="mb-4 w-full">
-    {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
-    <input
-      type={type} value={value} onChange={onChange} placeholder={placeholder}
-      className="w-full p-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all"
-    />
-    {hint && <p className="text-xs text-stone-500 mt-1">{hint}</p>}
-  </div>
+/* STREAMING_CHUNK: 實作 Web Crypto API 加密解密 */
+// --- Web Crypto API (AES-GCM) ---
+const getCryptoKey = async (password: string, salt: Uint8Array) => {
+const enc = new TextEncoder();
+const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveBits', 'deriveKey']);
+return crypto.subtle.deriveKey(
+{ name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
+keyMaterial, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']
 );
+};
 
-const Select = ({ label, value, onChange, options, hint }) => (
-  <div className="mb-4 w-full">
-    {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
-    <select
-      value={value} onChange={onChange}
-      className="w-full p-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
-    >
-      {options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-    </select>
-    {hint && <p className="text-xs text-stone-500 mt-1">{hint}</p>}
-  </div>
+const encryptData = async (text: string, password: string) => {
+const salt = crypto.getRandomValues(new Uint8Array(16));
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const key = await getCryptoKey(password, salt);
+const enc = new TextEncoder();
+const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(text));
+return { ciphertext: Array.from(new Uint8Array(encrypted)), salt: Array.from(salt), iv: Array.from(iv) };
+};
+
+const decryptData = async (encryptedObj: any, password: string) => {
+try {
+const key = await getCryptoKey(password, new Uint8Array(encryptedObj.salt));
+const decrypted = await crypto.subtle.decrypt(
+{ name: 'AES-GCM', iv: new Uint8Array(encryptedObj.iv) },
+key, new Uint8Array(encryptedObj.ciphertext)
 );
-
-// --- Views ---
-const OnboardingView = ({ onComplete }) => {
-  const [step, setStep] = useState(1);
-  const [profile, setProfile] = useState(DEFAULT_PROFILE);
-
-  const update = (k, v) => setProfile(p => ({ ...p, [k]: v }));
-  
-  const handleNext = () => {
-    if (step < 4) setStep(step + 1);
-    else handleComplete();
-  };
-
-  const handleComplete = async () => {
-    const plan = calculateNutrition(profile);
-    await dbPut('profile', profile);
-    await dbPut('nutritionPlan', plan);
-    await dbPut('appSettings', DEFAULT_SETTINGS);
-    onComplete(profile, plan, DEFAULT_SETTINGS);
-  };
-
-  return (
-    <div className={`min-h-screen ${COLORS.bg} flex items-center justify-center p-4`}>
-      <div className={`${COLORS.card} rounded-2xl shadow-lg max-w-lg w-full p-6 md:p-8`}>
-        <div className="flex justify-between items-center mb-6">
-          <h2 className={`text-2xl font-bold ${COLORS.primary} flex items-center gap-2`}>
-            <Utensils className="w-6 h-6" /> AI營養顧問
-          </h2>
-          <span className="text-sm font-medium text-stone-400">Step {step} of 4</span>
-        </div>
-
-        {step === 1 && (
-          <div className="animate-fadeIn">
-            <h3 className="text-xl font-semibold mb-4">基本資料</h3>
-            <p className="text-sm text-stone-500 mb-6 bg-stone-100 p-3 rounded-lg border border-stone-200">
-              <ShieldCheck className="inline w-4 h-4 mr-1 text-teal-600"/>
-              本App是純前端工具，所有資料僅保存在您的瀏覽器本機 (IndexedDB)，不會上傳至任何雲端伺服器。
-            </p>
-            <div className="grid grid-cols-2 gap-4">
-              <Input label="年齡" type="number" value={profile.age} onChange={e => update('age', Number(e.target.value))} />
-              <Select label="生理性別" value={profile.biologicalSex} onChange={e => update('biologicalSex', e.target.value)}
-                options={[{label: '男性', value: 'male'}, {label: '女性', value: 'female'}, {label: '不提供 (使用中性估算)', value: 'neutral'}]} />
-              <Input label="身高 (cm)" type="number" value={profile.heightCm} onChange={e => update('heightCm', Number(e.target.value))} />
-              <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg} onChange={e => update('currentWeightKg', Number(e.target.value))} />
-            </div>
-          </div>
-        )}
-
-        {step === 2 && (
-          <div className="animate-fadeIn">
-            <h3 className="text-xl font-semibold mb-4">目標設定</h3>
-            <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg} onChange={e => update('targetWeightKg', Number(e.target.value))} />
-            <Select label="主要目標" value={profile.primaryGoal} onChange={e => update('primaryGoal', e.target.value)}
-              options={[
-                {label: '減脂 / 減重', value: 'fat_loss'}, {label: '維持體重 / 體態重組', value: 'maintain'}, {label: '增肌 / 增重', value: 'muscle_gain'}
-              ]} />
-            <Select label="目標執行速度" value={profile.goalSpeed} onChange={e => update('goalSpeed', e.target.value)}
-              options={[{label: '保守 (較慢但輕鬆)', value: 'conservative'}, {label: '一般 (建議)', value: 'normal'}, {label: '較積極', value: 'aggressive'}]} />
-            {profile.primaryGoal === 'fat_loss' && profile.goalSpeed === 'aggressive' && (
-               <div className="p-3 bg-orange-100 text-orange-800 text-sm rounded-lg flex items-start gap-2 mt-2">
-                 <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-                 <p>積極的減脂速度可能導致肌肉流失或代謝適應，建議確保蛋白質攝取與阻力訓練。</p>
-               </div>
-            )}
-          </div>
-        )}
-
-        {step === 3 && (
-          <div className="animate-fadeIn">
-            <h3 className="text-xl font-semibold mb-4">活動與運動</h3>
-            <Select label="日常活動量" value={profile.dailyActivityLevel} onChange={e => update('dailyActivityLevel', e.target.value)}
-              hint="包含工作與日常走動，不包含刻意運動"
-              options={[
-                {label: '久坐 (幾乎沒走動)', value: 'sedentary'}, {label: '輕度活動 (辦公室有走動)', value: 'light'}, 
-                {label: '中度活動 (常走動、站立)', value: 'moderate'}, {label: '高度活動 (勞力工作)', value: 'high'}
-              ]} />
-            <Input label="每週運動次數" type="number" value={profile.workoutsPerWeek} onChange={e => update('workoutsPerWeek', Number(e.target.value))} />
-            <Input label="運動種類 (選填)" type="text" placeholder="例：重訓、跑步" value={profile.workoutTypes} onChange={e => update('workoutTypes', e.target.value)} />
-          </div>
-        )}
-
-        {step === 4 && (
-          <div className="animate-fadeIn">
-            <h3 className="text-xl font-semibold mb-4">飲食偏好與限制</h3>
-            <Input label="飲食偏好" type="text" placeholder="例：均衡、低碳、高蛋白" value={profile.dietaryPreferences} onChange={e => update('dietaryPreferences', e.target.value)} />
-            <Input label="食物過敏 (選填)" type="text" placeholder="例：花生、甲殼類" value={profile.allergies} onChange={e => update('allergies', e.target.value)} />
-            <Input label="特殊健康限制 (選填)" type="text" placeholder="例：高血壓、糖尿病" value={profile.healthRestrictions} onChange={e => update('healthRestrictions', e.target.value)} 
-              hint="若有疾病請務必諮詢專業醫師，AI 僅提供一般性建議。" />
-          </div>
-        )}
-
-        <div className="mt-8 flex justify-between">
-          {step > 1 ? (
-            <Button variant="secondary" onClick={() => setStep(step - 1)}>上一步</Button>
-          ) : <div></div>}
-          <Button onClick={handleNext}>{step === 4 ? '產生專屬計畫' : '下一步'}</Button>
-        </div>
-      </div>
-    </div>
-  );
+return new TextDecoder().decode(decrypted);
+} catch (e) {
+throw new Error('解密失敗，密碼可能錯誤或資料損毀');
+}
 };
 
-const ProgressBar = ({ label, current, max, unit, colorClass = "bg-teal-500" }) => {
-  const percent = Math.min(100, Math.max(0, (current / (max || 1)) * 100));
-  return (
-    <div className="mb-3">
-      <div className="flex justify-between text-sm mb-1">
-        <span className="font-medium text-stone-700">{label}</span>
-        <span className="text-stone-500">{current} / {max} {unit} ({Math.round(percent)}%)</span>
-      </div>
-      <div className="w-full bg-stone-200 rounded-full h-2.5">
-        <div className={`h-2.5 rounded-full ${colorClass} transition-all duration-500`} style={{ width: `${percent}%` }}></div>
-      </div>
-    </div>
-  );
+/* STREAMING_CHUNK: 實證營養學 - 基礎代謝與熱量計算邏輯 */
+// --- Nutrition Math (Evidence-based) ---
+const calculateBMR = (p: Profile): number => {
+// Mifflin-St Jeor Equation
+let bmr = (10 * p.currentWeightKg) + (6.25 * p.heightCm) - (5 * p.age);
+if (p.biologicalSex === 'male') bmr += 5;
+else if (p.biologicalSex === 'female') bmr -= 161;
+else bmr -= 78; // Neutral average
+return bmr;
 };
 
-const DashboardView = ({ profile, plan, meals, setView }) => {
-  const today = new Date().toISOString().split('T')[0];
-  const todayMeals = meals.filter(m => m.date === today);
-  
-  const consumed = todayMeals.reduce((acc, meal) => ({
-    calories: acc.calories + (meal.calories || 0),
-    protein: acc.protein + (meal.protein || 0),
-    fat: acc.fat + (meal.fat || 0),
-    carbs: acc.carbs + (meal.carbohydrates || 0),
-  }), { calories: 0, protein: 0, fat: 0, carbs: 0 });
+const calculateTDEE = (p: Profile, bmr: number): number => {
+// 分離日常活動與運動，避免重複計算
+const workMult: Record<string, number> = { sedentary: 1.15, light: 1.25, moderate: 1.4, high: 1.6, extreme: 1.8 };
+let baseTDEE = bmr * (workMult[p.workActivityLevel] || 1.2);
 
-  return (
-    <div className="animate-fadeIn max-w-4xl mx-auto space-y-6">
-      <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4`}>
-        <div>
-          <h2 className="text-2xl font-bold text-stone-800">今日總覽</h2>
-          <p className="text-stone-500 mt-1">目前 {profile.currentWeightKg}kg ➔ 目標 {profile.targetWeightKg}kg</p>
-        </div>
-        <Button onClick={() => setView('chat')} className="w-full md:w-auto">
-          <MessageSquare className="w-4 h-4" /> 快速詢問 AI
-        </Button>
-      </div>
+// 額外加上運動消耗估算 (每週總消耗 / 7)
+const intensityCalPerMin: Record<string, number> = { low: 4, medium: 7, high: 10 }; // 粗估每分鐘消耗卡路里
+const exerciseCalsPerWeek = p.workoutsPerWeek * p.workoutDurationMinutes * (intensityCalPerMin[p.workoutIntensity] || 5);
+const dailyExerciseCals = exerciseCalsPerWeek / 7;
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-100`}>
-          <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Activity className="w-5 h-5 text-teal-600"/> 熱量與營養素進度</h3>
-          <div className="text-center mb-6">
-            <div className="text-4xl font-bold text-teal-700 mb-1">{plan.targetCalories - consumed.calories}</div>
-            <div className="text-sm text-stone-500">今日剩餘熱量 (kcal)</div>
-          </div>
-          <ProgressBar label="熱量" current={consumed.calories} max={plan.targetCalories} unit="kcal" colorClass="bg-teal-500" />
-          <ProgressBar label="蛋白質" current={consumed.protein} max={plan.proteinGrams} unit="g" colorClass="bg-blue-500" />
-          <ProgressBar label="脂肪" current={consumed.fat} max={plan.fatGrams} unit="g" colorClass="bg-orange-400" />
-          <ProgressBar label="碳水化合物" current={consumed.carbs} max={plan.carbohydrateGrams} unit="g" colorClass="bg-yellow-500" />
-        </div>
-
-        <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-100 flex flex-col`}>
-          <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Utensils className="w-5 h-5 text-teal-600"/> 今日飲食紀錄</h3>
-          {todayMeals.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-stone-400">
-              <Utensils className="w-12 h-12 mb-2 opacity-20" />
-              <p>尚未記錄今日餐點</p>
-            </div>
-          ) : (
-            <div className="space-y-3 flex-1 overflow-y-auto max-h-[300px]">
-              {todayMeals.map(meal => (
-                <div key={meal.id} className="p-3 bg-stone-50 rounded-lg border border-stone-100 flex justify-between items-center">
-                  <div>
-                    <div className="font-medium text-stone-800">{meal.foodName}</div>
-                    <div className="text-xs text-stone-500">{meal.mealType} • {meal.portionDescription}</div>
-                  </div>
-                  <div className="font-semibold text-teal-700">{meal.calories} kcal</div>
-                </div>
-              ))}
-            </div>
-          )}
-          <Button onClick={() => setView('meals')} variant="outline" className="mt-4 w-full">管理飲食紀錄</Button>
-        </div>
-      </div>
-
-      <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-100`}>
-         <h3 className="text-lg font-semibold mb-4">計畫資訊</h3>
-         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-           <div className="p-4 bg-stone-50 rounded-xl">
-             <div className="text-sm text-stone-500 mb-1">基礎代謝率 (BMR)</div>
-             <div className="font-semibold">{plan.bmr} kcal</div>
-           </div>
-           <div className="p-4 bg-stone-50 rounded-xl">
-             <div className="text-sm text-stone-500 mb-1">每日總消耗 (TDEE)</div>
-             <div className="font-semibold">{plan.tdee} kcal</div>
-           </div>
-           <div className="p-4 bg-stone-50 rounded-xl">
-             <div className="text-sm text-stone-500 mb-1">預估每週變化</div>
-             <div className="font-semibold">{plan.estimatedWeeklyWeightChange > 0 ? '+' : ''}{plan.estimatedWeeklyWeightChange.toFixed(2)} kg</div>
-           </div>
-           <div className="p-4 bg-stone-50 rounded-xl">
-             <div className="text-sm text-stone-500 mb-1">預估達成時間</div>
-             <div className="font-semibold">{plan.estimatedWeeksToGoal} 週</div>
-           </div>
-         </div>
-         <p className="text-xs text-stone-400 mt-4 text-center">所有計算結果均為理論估算值，實際情況會因個體差異、腸道菌叢及荷爾蒙波動而有所不同。</p>
-      </div>
-    </div>
-  );
+return baseTDEE + dailyExerciseCals;
 };
 
-// --- AI Logic & Chat View ---
-const generateAIResponse = async (apiKey, model, systemPrompt, userMessage, history) => {
-  if (!apiKey) throw new Error("請先在設定中輸入 API Key");
-  
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  
-  const contents = history.map(msg => ({
-    role: msg.role === 'ai' ? 'model' : 'user',
-    parts: [{ text: msg.content }]
-  }));
-  contents.push({ role: 'user', parts: [{ text: userMessage }] });
+const calculateNutrition = (profile: Profile): NutritionPlan => {
+const bmr = calculateBMR(profile);
+const tdee = calculateTDEE(profile, bmr);
 
-  const payload = {
-    systemInstruction: { parts: [{ text: systemPrompt }] },
-    contents: contents,
-    generationConfig: {
-      temperature: 0.7,
-      topP: 0.9,
-    }
-  };
+let targetCalories = tdee;
+let proteinGrams = 0, fatGrams = 0, carbohydrateGrams = 0;
+let estimatedWeeklyWeightChange = 0;
+const speedMultipliers: Record<string, number> = { conservative: 0.6, normal: 1, aggressive: 1.4 };
+const speedFlag = speedMultipliers[profile.goalSpeed] || 1;
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
+if (profile.primaryGoal === 'fat_loss' || profile.primaryGoal === 'weight_loss') {
+let deficit = 500 * speedFlag;
+const maxDeficit = tdee * 0.25; // 安全限制：不超過 TDEE 25%
+if (deficit > maxDeficit) deficit = maxDeficit;
 
-  if (!response.ok) {
-    const errData = await response.json().catch(() => ({}));
-    throw new Error(`API 錯誤: ${response.status} ${errData.error?.message || response.statusText}`);
-  }
+targetCalories = tdee - deficit;
+const minCalories = profile.biologicalSex === 'female' ? 1200 : 1500;
+if (targetCalories < minCalories) targetCalories = minCalories; // 健康底線
 
-  const data = await response.json();
-  if (data.candidates && data.candidates[0].content.parts.length > 0) {
-    return data.candidates[0].content.parts[0].text;
-  }
-  throw new Error("模型回傳了非預期的格式");
-};
+estimatedWeeklyWeightChange = -((tdee - targetCalories) * 7) / 7700;
 
-const ChatView = ({ profile, plan, meals, settings, addMealRecord, updateProfileAndPlan }) => {
-  const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [apiKey, setApiKey] = useState(''); // Needs to be loaded from storage contextually
-  const messagesEndRef = useRef(null);
+// 減脂期提高蛋白質以保留肌肉 (特別是有重訓時)
+proteinGrams = profile.currentWeightKg * (profile.workoutsPerWeek >= 3 ? 2.2 : 1.8);
+fatGrams = (targetCalories * 0.25) / 9; // 最低 25% 脂肪維持荷爾蒙
+carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
 
-  const today = new Date().toISOString().split('T')[0];
-  const todayMeals = meals.filter(m => m.date === today);
-  const consumed = todayMeals.reduce((acc, meal) => ({
-    calories: acc.calories + (meal.calories || 0),
-    protein: acc.protein + (meal.protein || 0)
-  }), { calories: 0, protein: 0 });
-  const remainingCals = plan.targetCalories - consumed.calories;
 
-  // Load API Key safely
-  useEffect(() => {
-    const loadKey = async () => {
-      if (settings.apiKeyStorageMode === 'session') {
-        setApiKey(sessionStorage.getItem('gemini_api_key') || '');
-      } else if (settings.apiKeyStorageMode === 'local_encrypted') {
-        // In a real flow, you'd prompt for a password here. For this canvas app, 
-        // if we can't decrypt silently, we ask the user to re-enter it in settings.
-        const encrypted = await dbGet('appSettings', 'encryptedKey');
-        if (encrypted) {
-           setError("偵測到加密的 API Key，請前往設定頁面解鎖或重新設定。");
-        }
-      }
-    };
-    loadKey();
-    
-    // Load chat history
-    dbGet('messages', 'ALL').then(msgs => {
-      if(msgs && msgs.length > 0) {
-        setMessages(msgs.sort((a,b)=>a.createdAt - b.createdAt).slice(-20)); // Keep last 20 in UI
-      } else {
-        setMessages([{
-          id: Date.now().toString(),
-          role: 'ai',
-          content: `你好！我是你的 AI 營養顧問。我已經讀取了你的資料：目標是${profile.primaryGoal === 'fat_loss'?'減脂':'維持/增肌'}，今天還剩 ${remainingCals} kcal 可以吃。今天想問些什麼呢？`,
-          createdAt: Date.now()
-        }]);
-      }
-    });
-  }, [settings, profile, remainingCals]);
+} else if (profile.primaryGoal === 'muscle_gain') {
+let surplus = 300 * speedFlag;
+targetCalories = tdee + surplus;
+estimatedWeeklyWeightChange = ((targetCalories - tdee) * 7) / 7700;
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+proteinGrams = profile.currentWeightKg * 1.8; // 增肌期蛋白質 1.6~2.0
+fatGrams = (targetCalories * 0.25) / 9;
+carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
 
-  const buildSystemPrompt = () => {
-    return `
-你是專業的 AI 營養顧問。你必須根據以下使用者的最新狀態來回答問題：
-【個人資料】
-- 體重：目前 ${profile.currentWeightKg}kg / 目標 ${profile.targetWeightKg}kg
-- 主要目標：${profile.primaryGoal}
-- 運動量：每週 ${profile.workoutsPerWeek} 次 (${profile.workoutTypes})
-- 飲食限制：偏好 ${profile.dietaryPreferences} / 不吃 ${profile.avoidedFoods} / 過敏 ${profile.allergies} / 疾病限制 ${profile.healthRestrictions}
 
-【營養計畫】
-- 每日目標熱量：${plan.targetCalories} kcal
-- 營養素目標：蛋白質 ${plan.proteinGrams}g, 脂肪 ${plan.fatGrams}g, 碳水 ${plan.carbohydrateGrams}g
-
-【今日狀態】
-- 已攝取熱量：${consumed.calories} kcal
-- 今日剩餘熱量：${remainingCals} kcal
-- 今日已吃：${todayMeals.length > 0 ? todayMeals.map(m=>m.foodName).join(', ') : '尚無紀錄'}
-
-【回答規則】
-1. 語氣設定為：${settings.advisorTone} (鼓勵/直接/嚴格)。
-2. 若使用者詢問「可不可以吃某食物」，請務必包含：(1) 明確結論 (2) 具體讚美或建議 (3) 建議份量 (4) 估算熱量與三大營養素 (5) 對今日剩餘熱量的影響。
-3. 不得進行醫療診斷或要求停藥。若涉及疾病，加上免責聲明。
-4. 讚美要具體（如：選擇無糖飲料很棒），批評針對餐點而非人格。
-5. 若使用者提供體重更新，不要直接說「已更新」，請回覆：「了解，是否需要幫您更新系統中的體重紀錄並重新計算計畫？」
-6. 若使用者詢問食物，你可以盡可能提供結構化的熱量估算。
-`;
-  };
-
-  const handleSend = async () => {
-    if (!input.trim() || !apiKey) return;
-    
-    const userMsg = { id: Date.now().toString(), role: 'user', content: input.trim(), createdAt: Date.now() };
-    const newMessages = [...messages, userMsg];
-    setMessages(newMessages);
-    setInput('');
-    setIsLoading(true);
-    setError(null);
-
-    // Save to DB
-    await dbPut('messages', userMsg);
-
-    try {
-      const prompt = buildSystemPrompt();
-      const responseText = await generateAIResponse(apiKey, settings.selectedModel, prompt, input, messages);
-      
-      const aiMsg = { id: (Date.now() + 1).toString(), role: 'ai', content: responseText, createdAt: Date.now() };
-      setMessages([...newMessages, aiMsg]);
-      await dbPut('messages', aiMsg);
-    } catch (err) {
-      setError(err.message);
-      setMessages(messages); // Revert UI visually if needed, but keeping user msg is fine
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const clearChat = async () => {
-    await new Promise(resolve => {
-        initDB().then(db => {
-            const tx = db.transaction('messages', 'readwrite');
-            tx.objectStore('messages').clear().onsuccess = resolve;
-        })
-    });
-    setMessages([]);
-  };
-
-  return (
-    <div className="flex flex-col h-[calc(100vh-100px)] max-w-4xl mx-auto bg-white rounded-2xl shadow-sm overflow-hidden border border-stone-200">
-      {/* Chat Header Info */}
-      <div className="bg-stone-100 p-3 text-xs md:text-sm text-stone-600 border-b border-stone-200 flex justify-between items-center whitespace-nowrap overflow-x-auto">
-        <span>目前 {profile.currentWeightKg}kg ➔ 目標 {profile.targetWeightKg}kg</span>
-        <span className="mx-2">|</span>
-        <span>目標: {plan.targetCalories} kcal</span>
-        <span className="mx-2">|</span>
-        <span className="font-semibold text-teal-700">今日剩餘: {remainingCals} kcal</span>
-        <div className="flex-1"></div>
-        <button onClick={clearChat} className="text-stone-400 hover:text-orange-600 ml-4"><Trash2 className="w-4 h-4"/></button>
-      </div>
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-stone-50">
-        {messages.map(msg => (
-          <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl p-4 ${msg.role === 'user' ? `${COLORS.primaryBg} text-white rounded-br-none` : 'bg-white border border-stone-200 text-stone-800 rounded-bl-none shadow-sm'}`}>
-              {/* Simple Markdown rendering for bold and line breaks */}
-              {msg.content.split('\n').map((line, i) => (
-                <p key={i} className="mb-1 last:mb-0" dangerouslySetInnerHTML={{__html: line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')}}></p>
-              ))}
-            </div>
-          </div>
-        ))}
-        {isLoading && (
-          <div className="flex justify-start">
-            <div className="bg-white border border-stone-200 p-4 rounded-2xl rounded-bl-none flex gap-2 items-center">
-              <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce"></div>
-              <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
-              <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{animationDelay: '0.4s'}}></div>
-            </div>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Input Area */}
-      <div className="p-4 bg-white border-t border-stone-200">
-        {!apiKey && (
-          <div className="mb-3 p-3 bg-orange-50 text-orange-800 text-sm rounded-lg flex items-center justify-between">
-            <span>尚未設定 API Key，無法使用 AI 功能。</span>
-          </div>
-        )}
-        {error && <div className="mb-3 text-sm text-red-600">{error}</div>}
-        <div className="flex gap-2">
-          <input
-            type="text" value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
-            placeholder={apiKey ? "問問我今天可以吃什麼？" : "請先設定 API Key"}
-            disabled={!apiKey || isLoading}
-            className="flex-1 p-3 border border-stone-300 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-stone-50"
-          />
-          <Button onClick={handleSend} disabled={!apiKey || isLoading || !input.trim()}>
-            送出
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// --- Settings View ---
-const SettingsView = ({ settings, setSettings, setView, refreshApp }) => {
-  const [tempKey, setTempKey] = useState('');
-  const [showKey, setShowKey] = useState(false);
-  const [unlockPassword, setUnlockPassword] = useState('');
-  const [models, setModels] = useState(settings.availableModels || []);
-  const [isLoadingModels, setIsLoadingModels] = useState(false);
-  const [message, setMessage] = useState({ type: '', text: '' });
-
-  useEffect(() => {
-    if (settings.apiKeyStorageMode === 'session') {
-      setTempKey(sessionStorage.getItem('gemini_api_key') || '');
-    }
-  }, [settings]);
-
-  const saveSettings = async (newSettings) => {
-    await dbPut('appSettings', newSettings);
-    setSettings(newSettings);
-  };
-
-  const handleSaveApiKey = async (mode) => {
-    try {
-      if (mode === 'none') {
-        sessionStorage.removeItem('gemini_api_key');
-        await dbPut('appSettings', null, 'encryptedKey');
-        setMessage({ type: 'success', text: '已清除 API Key。' });
-      } else if (mode === 'session') {
-        if (!tempKey) throw new Error("請輸入 API Key");
-        sessionStorage.setItem('gemini_api_key', tempKey);
-        setMessage({ type: 'success', text: 'API Key 已儲存於工作階段。' });
-      } else if (mode === 'local_encrypted') {
-        if (!tempKey) throw new Error("請輸入 API Key");
-        if (!unlockPassword) throw new Error("請輸入加密密碼");
-        const encrypted = await encryptData(tempKey, unlockPassword);
-        await dbPut('appSettings', encrypted, 'encryptedKey');
-        setMessage({ type: 'success', text: 'API Key 已加密並儲存於本機。請牢記密碼！' });
-      }
-      saveSettings({ ...settings, apiKeyStorageMode: mode });
-    } catch (e) {
-      setMessage({ type: 'error', text: e.message });
-    }
-  };
-
-  const fetchModels = async () => {
-    let keyToUse = tempKey;
-    if (!keyToUse && settings.apiKeyStorageMode === 'session') keyToUse = sessionStorage.getItem('gemini_api_key');
-    if (!keyToUse) {
-      setMessage({ type: 'error', text: '請先輸入 API Key 才能取得模型清單' });
-      return;
-    }
-    
-    setIsLoadingModels(true);
-    setMessage({ type: '', text: '' });
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${keyToUse}`);
-      if (!res.ok) throw new Error("API Key 無效或網路錯誤");
-      const data = await res.json();
-      
-      const validModels = data.models
-        .filter(m => m.supportedGenerationMethods.includes('generateContent'))
-        .map(m => m.name.replace('models/', ''));
-      
-      setModels(validModels);
-      saveSettings({ ...settings, availableModels: validModels, modelListUpdatedAt: Date.now() });
-      setMessage({ type: 'success', text: '模型清單更新成功' });
-    } catch (e) {
-      setMessage({ type: 'error', text: e.message });
-    } finally {
-      setIsLoadingModels(false);
-    }
-  };
-
-  const exportData = async () => {
-    const profile = await dbGet('profile', 'ALL');
-    const plan = await dbGet('nutritionPlan', 'ALL');
-    const meals = await dbGet('mealRecords', 'ALL');
-    const weight = await dbGet('weightRecords', 'ALL');
-    const dump = { profile: profile[0], plan: plan[0], meals, weight, exportDate: new Date().toISOString() };
-    
-    const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ainutrition_backup_${new Date().getTime()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  return (
-    <div className="max-w-3xl mx-auto space-y-6 animate-fadeIn pb-20">
-      <h2 className="text-2xl font-bold text-stone-800 flex items-center gap-2">
-        <SettingsIcon className="w-6 h-6" /> 系統設定
-      </h2>
-
-      {message.text && (
-        <div className={`p-4 rounded-xl ${message.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'}`}>
-          {message.text}
-        </div>
-      )}
-
-      {/* API Key Section */}
-      <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-        <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-teal-600"/> Gemini API Key 安全設定</h3>
-        <p className="text-sm text-stone-500 mb-4 bg-stone-50 p-3 rounded-lg border border-stone-200">
-          這是純前端工具，API Key 在呼叫時會於瀏覽器記憶體中運作。預設「不保存」最安全，重新整理後需重填。
-        </p>
-        
-        <div className="relative mb-4">
-          <Input 
-            label="Google Gemini API Key" 
-            type={showKey ? "text" : "password"} 
-            value={tempKey} 
-            onChange={e => setTempKey(e.target.value)} 
-            placeholder="AIzaSy..."
-          />
-          <button 
-            type="button"
-            onClick={() => setShowKey(!showKey)} 
-            className="absolute right-3 top-[34px] text-stone-400 hover:text-stone-600"
-          >
-            {showKey ? <EyeOff className="w-5 h-5"/> : <Eye className="w-5 h-5"/>}
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="border border-stone-200 p-4 rounded-xl">
-            <h4 className="font-medium text-stone-800 mb-2">不保存 (高安全)</h4>
-            <p className="text-xs text-stone-500 mb-4 h-8">只在本次重新整理前有效。</p>
-            <Button variant="outline" className="w-full text-sm" onClick={() => handleSaveApiKey('none')}>清除保存紀錄</Button>
-          </div>
-          <div className="border border-stone-200 p-4 rounded-xl bg-teal-50/30">
-            <h4 className="font-medium text-stone-800 mb-2">工作階段 (中安全)</h4>
-            <p className="text-xs text-stone-500 mb-4 h-8">關閉標籤頁或瀏覽器後自動清除。</p>
-            <Button className="w-full text-sm" onClick={() => handleSaveApiKey('session')}>存入 Session</Button>
-          </div>
-          <div className="border border-stone-200 p-4 rounded-xl">
-            <h4 className="font-medium text-stone-800 mb-2">本機加密 (最方便)</h4>
-            <Input type="password" placeholder="自訂解鎖密碼" value={unlockPassword} onChange={e=>setUnlockPassword(e.target.value)} />
-            <Button variant="secondary" className="w-full text-sm mt-1" onClick={() => handleSaveApiKey('local_encrypted')}>加密並永久保存</Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Model Selection */}
-      <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-        <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><SettingsIcon className="w-5 h-5 text-teal-600"/> AI 模型設定</h3>
-        <div className="flex gap-4 items-end mb-4">
-          <div className="flex-1">
-            <Select 
-              label="選擇 Gemini 模型" 
-              value={settings.selectedModel} 
-              onChange={e => saveSettings({...settings, selectedModel: e.target.value})}
-              options={models.length > 0 ? models.map(m => ({label: m, value: m})) : [{label: 'gemini-1.5-flash', value: 'gemini-1.5-flash'}, {label: 'gemini-1.5-pro', value: 'gemini-1.5-pro'}]}
-            />
-          </div>
-          <Button variant="outline" onClick={fetchModels} disabled={isLoadingModels} className="mb-4">
-            <RefreshCw className={`w-4 h-4 ${isLoadingModels ? 'animate-spin' : ''}`} /> 重新整理清單
-          </Button>
-        </div>
-        
-        <div className="grid grid-cols-2 gap-4">
-          <Select 
-            label="顧問語氣" 
-            value={settings.advisorTone} 
-            onChange={e => saveSettings({...settings, advisorTone: e.target.value})}
-            options={[{label: '鼓勵型', value: 'encouraging'}, {label: '直接型 (預設)', value: 'direct'}, {label: '嚴格型', value: 'strict'}]}
-          />
-        </div>
-      </div>
-
-      {/* Data Management */}
-      <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-        <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Save className="w-5 h-5 text-teal-600"/> 資料管理</h3>
-        <div className="flex flex-wrap gap-4">
-          <Button variant="outline" onClick={exportData}><Download className="w-4 h-4"/> 匯出備份 (JSON)</Button>
-          <Button variant="danger" onClick={async () => {
-            if (window.confirm("警告：這將刪除所有本機資料，確定繼續？")) {
-              await dbDeleteAll();
-              window.location.reload();
-            }
-          }}><Trash2 className="w-4 h-4"/> 清除所有資料</Button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// --- Simplified Meal View ---
-const MealView = ({ meals, addMealRecord }) => {
-  const [foodName, setFoodName] = useState('');
-  const [calories, setCalories] = useState('');
-  const [protein, setProtein] = useState('');
-  const today = new Date().toISOString().split('T')[0];
-
-  const handleSave = async (e) => {
-    e.preventDefault();
-    if(!foodName || !calories) return;
-    const newMeal = {
-      id: Date.now().toString(),
-      date: today,
-      mealType: '自訂',
-      foodName,
-      portionDescription: '1份',
-      calories: Number(calories),
-      protein: Number(protein || 0),
-      createdAt: Date.now()
-    };
-    await addMealRecord(newMeal);
-    setFoodName(''); setCalories(''); setProtein('');
-  };
-
-  return (
-    <div className="max-w-2xl mx-auto">
-      <h2 className="text-2xl font-bold mb-6">新增飲食紀錄</h2>
-      <form onSubmit={handleSave} className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 mb-6`}>
-         <Input label="食物名稱" value={foodName} onChange={e=>setFoodName(e.target.value)} placeholder="例：雞胸肉便當" />
-         <div className="grid grid-cols-2 gap-4">
-           <Input label="熱量 (kcal)" type="number" value={calories} onChange={e=>setCalories(e.target.value)} />
-           <Input label="蛋白質 (g)" type="number" value={protein} onChange={e=>setProtein(e.target.value)} />
-         </div>
-         <Button type="submit" className="w-full mt-2"><Plus className="w-4 h-4" /> 儲存紀錄</Button>
-      </form>
-    </div>
-  )
+} else {
+// Maintain / Recomp
+targetCalories = tdee;
+proteinGrams = profile.currentWeightKg * 2.0; // 體態重組蛋白質要足夠
+fatGrams = (targetCalories * 0.3) / 9;
+carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
 }
 
-// --- Main App Component ---
-export default function App() {
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [profile, setProfile] = useState(null);
-  const [plan, setPlan] = useState(null);
-  const [settings, setSettings] = useState(null);
-  const [meals, setMeals] = useState([]);
-  const [currentView, setCurrentView] = useState('onboarding'); // onboarding, dashboard, chat, meals, settings
+// 安全防線
+if (carbohydrateGrams < 50) carbohydrateGrams = 50;
 
-  const loadData = useCallback(async () => {
-    try {
-      const p = await dbGet('profile', 'ALL');
-      const pl = await dbGet('nutritionPlan', 'ALL');
-      const s = await dbGet('appSettings', 'ALL');
-      const m = await dbGet('mealRecords', 'ALL');
-      
-      if (p.length > 0) {
-        setProfile(p[0]);
-        setPlan(pl[0]);
-        setSettings(s[0] || DEFAULT_SETTINGS);
-        setMeals(m || []);
-        setCurrentView('dashboard');
-      }
-    } catch (e) {
-      console.error("Failed to load DB", e);
-    } finally {
-      setIsLoaded(true);
-    }
-  }, []);
+const estimatedWeeksToGoal = profile.targetWeightKg !== profile.currentWeightKg && estimatedWeeklyWeightChange !== 0
+? Math.abs(profile.targetWeightKg - profile.currentWeightKg) / Math.abs(estimatedWeeklyWeightChange)
+: 0;
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+return {
+bmr: Math.round(bmr), tdee: Math.round(tdee), targetCalories: Math.round(targetCalories),
+calorieAdjustment: Math.round(targetCalories - tdee), proteinGrams: Math.round(proteinGrams),
+fatGrams: Math.round(fatGrams), carbohydrateGrams: Math.round(carbohydrateGrams),
+estimatedWeeklyWeightChange, estimatedWeeksToGoal: Math.round(estimatedWeeksToGoal),
+calculationMethod: 'mifflin_st_jeor', calculationVersion: 1, lastCalculatedAt: Date.now(), isManualOverride: false
+};
+};
 
-  const handleOnboardingComplete = (p, pl, s) => {
-    setProfile(p);
-    setPlan(pl);
-    setSettings(s);
-    setCurrentView('dashboard');
-  };
+/* STREAMING_CHUNK: 建立共用 UI 元件 */
+// --- UI Components ---
+const Button = ({ children, onClick, variant = 'primary', className = '', disabled = false, type="button" }: any) => {
+const base = "px-4 py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2";
+const variants: any = {
+primary: ${COLORS.primaryBg} text-white${COLORS.primaryHover} disabled:opacity-50,
+secondary: bg-stone-200 ${COLORS.text} hover:bg-stone-300 disabled:opacity-50,
+outline: border-2 border-teal-600 ${COLORS.primary} hover:bg-teal-50 disabled:opacity-50,
+danger: ${COLORS.warnBg} text-white hover:bg-orange-700 disabled:opacity-50,
+ghost: "text-stone-500 hover:bg-stone-100 hover:text-stone-800 disabled:opacity-50"
+};
+return (
+<button type={type} onClick={onClick} disabled={disabled} className={${base} ${variants[variant]}${className}}>
+{children}
 
-  const addMealRecord = async (meal) => {
-    await dbPut('mealRecords', meal);
-    setMeals([...meals, meal]);
-  };
+);
+};
 
-  const updateProfileAndPlan = async (newProfile) => {
-    const newPlan = calculateNutrition(newProfile);
-    await dbPut('profile', newProfile);
-    await dbPut('nutritionPlan', newPlan);
-    setProfile(newProfile);
-    setPlan(newPlan);
-  };
+const Input = ({ label, type = 'text', value, onChange, placeholder, hint, disabled=false }: any) => (
 
-  if (!isLoaded) return <div className="min-h-screen flex items-center justify-center bg-stone-50"><div className="animate-spin w-8 h-8 border-4 border-teal-500 border-t-transparent rounded-full"></div></div>;
+const Select = ({ label, value, onChange, options, hint }: any) => (
 
-  if (currentView === 'onboarding') {
-    return <OnboardingView onComplete={handleOnboardingComplete} />;
+const ProgressBar = ({ label, current, max, unit, colorClass = "bg-teal-500" }: any) => {
+const percent = Math.min(100, Math.max(0, (current / (max || 1)) * 100));
+return (
+
+
+{label}
+{Math.round(current)} / {Math.round(max)} {unit} ({Math.round(percent)}%)
+
+
+<div className={h-2.5 rounded-full ${colorClass} transition-all duration-500} style={{ width: ${percent}% }}>
+
+
+);
+};
+
+/* STREAMING_CHUNK: 實作 Onboarding 初始設定精靈 */
+// --- Views: Onboarding ---
+const OnboardingView = ({ onComplete }: { onComplete: (p: Profile, pl: NutritionPlan, s: AppSettings) => void }) => {
+const [step, setStep] = useState(1);
+const [profile, setProfile] = useState<Partial>({
+age: 30, biologicalSex: 'neutral', heightCm: 170, currentWeightKg: 70, targetWeightKg: 65,
+workActivityLevel: 'light', workoutsPerWeek: 3, workoutDurationMinutes: 45, workoutIntensity: 'medium',
+primaryGoal: 'fat_loss', goalSpeed: 'normal', dietaryPreferences: '均衡', avoidedFoods: '', allergies: '', healthRestrictions: ''
+});
+
+const update = (k: keyof Profile, v: any) => setProfile(p => ({ ...p, [k]: v }));
+
+const handleNext = () => {
+if (step < 4) setStep(step + 1);
+else handleComplete();
+};
+
+const handleComplete = async () => {
+const finalProfile = { ...profile, createdAt: Date.now(), updatedAt: Date.now() } as Profile;
+
+// Safety check for minors or extreme cases
+if (finalProfile.age < 18) {
+  alert("警告：未滿 18 歲不建議自動生成積極熱量赤字計畫，請諮詢專業醫師。系統將預設為較保守的計畫。");
+  finalProfile.goalSpeed = 'conservative';
+}
+
+const plan = calculateNutrition(finalProfile);
+await dbPut('profile', finalProfile);
+await dbPut('nutritionPlan', plan);
+await dbPut('appSettings', DEFAULT_SETTINGS);
+
+// Initial weight record
+await dbPut('weightRecords', { id: Date.now().toString(), date: new Date().toISOString().split('T')[0], weightKg: finalProfile.currentWeightKg });
+
+onComplete(finalProfile, plan, DEFAULT_SETTINGS);
+
+
+};
+
+return (
+<div className={min-h-screen ${COLORS.bg} flex items-center justify-center p-4}>
+<div className={${COLORS.card} rounded-2xl shadow-lg max-w-lg w-full p-6 md:p-8 border border-stone-200}>
+
+<h2 className={text-2xl font-bold ${COLORS.primary} flex items-center gap-2}>
+ AI營養顧問
+
+Step {step} of 4
+
+
+    {step === 1 && (
+      <div className="animate-fadeIn">
+        <h3 className="text-xl font-semibold mb-4 text-stone-800">基本資料</h3>
+        <p className="text-sm text-stone-600 mb-6 bg-teal-50 p-3 rounded-lg border border-teal-100">
+          <ShieldCheck className="inline w-4 h-4 mr-1 text-teal-600"/>
+          <strong>隱私保證：</strong>本工具為純前端架構。您的身高、體重與所有健康資料<strong>僅保存在目前的瀏覽器中</strong>，絕不上傳至任何雲端資料庫。
+        </p>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="年齡" type="number" value={profile.age} onChange={(e:any) => update('age', Number(e.target.value))} />
+          <Select label="生理性別" value={profile.biologicalSex} onChange={(e:any) => update('biologicalSex', e.target.value)}
+            options={[{label: '男性', value: 'male'}, {label: '女性', value: 'female'}, {label: '不提供 (中性估算)', value: 'neutral'}]} />
+          <Input label="身高 (cm)" type="number" value={profile.heightCm} onChange={(e:any) => update('heightCm', Number(e.target.value))} />
+          <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg} onChange={(e:any) => update('currentWeightKg', Number(e.target.value))} />
+        </div>
+      </div>
+    )}
+
+    {step === 2 && (
+      <div className="animate-fadeIn">
+        <h3 className="text-xl font-semibold mb-4 text-stone-800">目標設定</h3>
+        <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg} onChange={(e:any) => update('targetWeightKg', Number(e.target.value))} />
+        <Select label="主要目標" value={profile.primaryGoal} onChange={(e:any) => update('primaryGoal', e.target.value)}
+          options={[
+            {label: '減脂 / 減重', value: 'fat_loss'}, {label: '維持體重 / 體態重組', value: 'maintain'}, {label: '增肌 / 增重', value: 'muscle_gain'}
+          ]} />
+        <Select label="目標執行速度" value={profile.goalSpeed} onChange={(e:any) => update('goalSpeed', e.target.value)}
+          options={[{label: '保守 (較慢但輕鬆)', value: 'conservative'}, {label: '一般 (建議)', value: 'normal'}, {label: '較積極', value: 'aggressive'}]} />
+      </div>
+    )}
+
+    {step === 3 && (
+      <div className="animate-fadeIn">
+        <h3 className="text-xl font-semibold mb-4 text-stone-800">活動與運動</h3>
+        <Select label="工作/日常活動量" value={profile.workActivityLevel} onChange={(e:any) => update('workActivityLevel', e.target.value)}
+          hint="不包含刻意運動的日常消耗"
+          options={[
+            {label: '久坐 (大部分時間坐著)', value: 'sedentary'}, {label: '輕度活動 (辦公室有走動)', value: 'light'}, 
+            {label: '中度活動 (常走動、站立)', value: 'moderate'}, {label: '高度活動 (勞力工作)', value: 'high'}
+          ]} />
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="每週運動次數" type="number" value={profile.workoutsPerWeek} onChange={(e:any) => update('workoutsPerWeek', Number(e.target.value))} />
+          <Input label="每次時間 (分鐘)" type="number" value={profile.workoutDurationMinutes} onChange={(e:any) => update('workoutDurationMinutes', Number(e.target.value))} />
+        </div>
+        <Select label="運動強度" value={profile.workoutIntensity} onChange={(e:any) => update('workoutIntensity', e.target.value)}
+          options={[{label: '低 (散步、瑜珈)', value: 'low'}, {label: '中 (慢跑、一般重訓)', value: 'medium'}, {label: '高 (HIIT、高強度重訓)', value: 'high'}]} />
+      </div>
+    )}
+
+    {step === 4 && (
+      <div className="animate-fadeIn">
+        <h3 className="text-xl font-semibold mb-4 text-stone-800">飲食偏好與健康限制</h3>
+        <Input label="飲食偏好" type="text" placeholder="例：均衡、低碳、素食" value={profile.dietaryPreferences} onChange={(e:any) => update('dietaryPreferences', e.target.value)} />
+        <Input label="食物過敏 / 不吃的食物" type="text" placeholder="例：花生、甲殼類、不吃牛" value={profile.allergies} onChange={(e:any) => update('allergies', e.target.value)} />
+        <Input label="特殊健康限制 (重要)" type="text" placeholder="例：高血壓、糖尿病" value={profile.healthRestrictions} onChange={(e:any) => update('healthRestrictions', e.target.value)} 
+          hint="若有疾病請務必諮詢專業醫師，AI 僅提供一般性建議，不具醫療效力。" />
+      </div>
+    )}
+
+    <div className="mt-8 flex justify-between">
+      {step > 1 ? <Button variant="secondary" onClick={() => setStep(step - 1)}>上一步</Button> : <div></div>}
+      <Button onClick={handleNext}>{step === 4 ? '產生專屬計畫' : '下一步'}</Button>
+    </div>
+  </div>
+</div>
+
+
+);
+};
+
+/* STREAMING_CHUNK: 實作 Dashboard 總覽畫面 */
+// --- Views: Dashboard ---
+const DashboardView = ({ profile, plan, meals, setView }: { profile: Profile, plan: NutritionPlan, meals: MealRecord[], setView: Function }) => {
+const today = new Date().toISOString().split('T')[0];
+const todayMeals = meals.filter(m => m.date === today);
+
+const consumed = todayMeals.reduce((acc, meal) => ({
+calories: acc.calories + (meal.calories || 0), protein: acc.protein + (meal.protein || 0),
+fat: acc.fat + (meal.fat || 0), carbs: acc.carbs + (meal.carbohydrates || 0),
+}), { calories: 0, protein: 0, fat: 0, carbs: 0 });
+
+return (
+
+<div className={${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4}>
+
+今日總覽
+目前 {profile.currentWeightKg} kg ➔ 目標 {profile.targetWeightKg} kg
+
+<Button onClick={() => setView('chat')} className="w-full md:w-auto shadow-sm">
+ 詢問 AI 顧問
+
+
+
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
+      <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Activity className="w-5 h-5 text-teal-600"/> 熱量與營養素進度</h3>
+      <div className="text-center mb-6">
+        <div className="text-5xl font-bold text-teal-700 mb-1">{Math.max(0, plan.targetCalories - consumed.calories)}</div>
+        <div className="text-sm font-medium text-stone-500">今日剩餘熱量 (kcal)</div>
+      </div>
+      <ProgressBar label="熱量" current={consumed.calories} max={plan.targetCalories} unit="kcal" colorClass="bg-teal-500" />
+      <ProgressBar label="蛋白質" current={consumed.protein} max={plan.proteinGrams} unit="g" colorClass="bg-blue-500" />
+      <ProgressBar label="脂肪" current={consumed.fat} max={plan.fatGrams} unit="g" colorClass="bg-orange-400" />
+      <ProgressBar label="碳水化合物" current={consumed.carbs} max={plan.carbohydrateGrams} unit="g" colorClass="bg-yellow-500" />
+    </div>
+
+    <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col`}>
+      <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Utensils className="w-5 h-5 text-teal-600"/> 今日飲食紀錄</h3>
+      {todayMeals.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-stone-400 bg-stone-50 rounded-xl border border-dashed border-stone-200">
+          <Utensils className="w-8 h-8 mb-2 opacity-20" />
+          <p className="text-sm">尚未記錄今日餐點</p>
+        </div>
+      ) : (
+        <div className="space-y-3 flex-1 overflow-y-auto max-h-[300px] pr-2">
+          {todayMeals.map(meal => (
+            <div key={meal.id} className="p-3 bg-stone-50 rounded-xl border border-stone-100 flex justify-between items-center shadow-sm">
+              <div>
+                <div className="font-medium text-stone-800">{meal.foodName}</div>
+                <div className="text-xs text-stone-500">{meal.mealType} • P: {meal.protein}g F: {meal.fat}g C: {meal.carbohydrates}g</div>
+              </div>
+              <div className="font-semibold text-teal-700">{meal.calories} kcal</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button onClick={() => setView('meals')} variant="outline" className="mt-4 w-full">管理飲食紀錄</Button>
+    </div>
+  </div>
+  
+  <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
+     <h3 className="text-lg font-semibold mb-4">系統計算基礎</h3>
+     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+       <div className="p-4 bg-stone-50 rounded-xl border border-stone-100">
+         <div className="text-xs text-stone-500 mb-1">基礎代謝率 (BMR)</div>
+         <div className="font-semibold text-stone-800">{plan.bmr} kcal</div>
+       </div>
+       <div className="p-4 bg-stone-50 rounded-xl border border-stone-100">
+         <div className="text-xs text-stone-500 mb-1">每日總消耗 (TDEE)</div>
+         <div className="font-semibold text-stone-800">{plan.tdee} kcal</div>
+       </div>
+       <div className="p-4 bg-stone-50 rounded-xl border border-stone-100">
+         <div className="text-xs text-stone-500 mb-1">預估每週變化</div>
+         <div className="font-semibold text-stone-800">{plan.estimatedWeeklyWeightChange > 0 ? '+' : ''}{plan.estimatedWeeklyWeightChange.toFixed(2)} kg</div>
+       </div>
+       <div className="p-4 bg-stone-50 rounded-xl border border-stone-100">
+         <div className="text-xs text-stone-500 mb-1">目標距離</div>
+         <div className="font-semibold text-stone-800">{plan.estimatedWeeksToGoal > 0 ? `約 ${plan.estimatedWeeksToGoal} 週` : '維持中'}</div>
+       </div>
+     </div>
+  </div>
+</div>
+
+
+);
+};
+
+/* STREAMING_CHUNK: 實作 AI 聊天室邏輯與系統 Prompt 產生器 */
+// --- AI Logic & Chat View ---
+const generateSystemPrompt = (profile: Profile, plan: NutritionPlan, consumed: any, todayMeals: MealRecord[], settings: AppSettings) => {
+const remainingCals = plan.targetCalories - consumed.calories;
+const remainingPro = plan.proteinGrams - consumed.protein;
+
+return `
+你是專業、具備實證營養學知識的 AI 營養顧問。你必須根據以下使用者的最新狀態提供建議：
+
+【使用者狀態 (絕不能忘記)】
+
+目標：${profile.primaryGoal} (目前 ${profile.currentWeightKg}kg ➔ 目標 ${profile.targetWeightKg}kg)
+
+運動習慣：每週 ${profile.workoutsPerWeek} 次 (${profile.workoutTypes || '無'})
+
+飲食限制：${profile.dietaryPreferences} / 過敏：${profile.allergies \vert{}\vert{} '無'} / 疾病：${profile.healthRestrictions || '無'}
+
+今日營養目標：${plan.targetCalories} kcal (蛋白質 ${plan.proteinGrams}g, 脂肪 ${plan.fatGrams}g, 碳水 ${plan.carbohydrateGrams}g)
+
+今日已攝取：${consumed.calories} kcal
+
+今日【剩餘額度】：${remainingCals} kcal (蛋白質剩約 ${remainingPro}g)
+
+今日已吃：${todayMeals.length > 0 ? todayMeals.map(m=>m.foodName).join(', ') : '尚無紀錄'}
+
+【回答規範與 JSON 格式要求】
+
+語氣：${settings.advisorTone === 'strict' ? '嚴格，明確指出偏離目標的程度' : settings.advisorTone === 'encouraging' ? '正向鼓勵，但仍需指出問題' : '直接給結論，清楚指出問題'}。
+
+絕對不可以進行醫療診斷、建議停藥或宣稱療效。
+
+批評只能針對餐點，絕對不可以攻擊人格或使用「罪惡」等字眼。
+
+【重要】：你必須回傳合法的 JSON 格式字串，不要包含 ```json 標籤，純粹回傳 JSON。格式如下：
+{
+"verdict": "can_eat" | "can_eat_with_adjustment" | "not_recommended_today" | "avoid_for_safety" | "insufficient_information",
+"headline": "簡短的總結標題 (字串)",
+"praise": { "applicable": boolean, "text": "具體稱讚點，若無則留空" },
+"critique": { "applicable": boolean, "severity": "none"|"low"|"medium"|"high", "text": "具體需要改善的點" },
+"estimatedNutrition": { "caloriesMin": number, "caloriesMax": number, "proteinGrams": number, "fatGrams": number, "carbohydrateGrams": number, "isEstimated": true },
+"dailyImpact": { "remainingCaloriesAfter": number, "text": "對今日剩餘額度的影響說明" },
+"adjustmentSuggestions": ["建議一", "建議二"],
+"safetyNotice": "若涉及疾病或過敏的安全警告 (可選)"
+}
+`;
+};
+
+const callGeminiAPI = async (apiKey: string, model: string, systemPrompt: string, userMessage: string, history: Message[]) => {
+const url = https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey};
+
+const contents = history.map(msg => ({
+role: msg.role === 'ai' ? 'model' : 'user', parts: [{ text: msg.content }]
+}));
+contents.push({ role: 'user', parts: [{ text: userMessage }] });
+
+const payload = {
+systemInstruction: { parts: [{ text: systemPrompt }] },
+contents: contents,
+generationConfig: { temperature: 0.7, responseMimeType: "application/json" } // Force JSON
+};
+
+const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+if (!response.ok) {
+const errData = await response.json().catch(() => ({}));
+throw new Error(API 錯誤: ${response.status} ${errData.error?.message || '網路連線失敗'});
+}
+
+const data = await response.json();
+if (data.candidates && data.candidates[0].content.parts.length > 0) {
+return data.candidates[0].content.parts[0].text;
+}
+throw new Error("模型回傳了非預期的格式");
+};
+
+/* STREAMING_CHUNK: AI 聊天介面渲染與對話管理 */
+const ChatView = ({ profile, plan, meals, settings, addMealRecord }: any) => {
+const [messages, setMessages] = useState<Message[]>([]);
+const [input, setInput] = useState('');
+const [isLoading, setIsLoading] = useState(false);
+const [error, setError] = useState<string | null>(null);
+const [apiKey, setApiKey] = useState('');
+const messagesEndRef = useRef(null);
+
+const today = new Date().toISOString().split('T')[0];
+const todayMeals = meals.filter((m: MealRecord) => m.date === today);
+const consumed = todayMeals.reduce((acc: any, meal: MealRecord) => ({
+calories: acc.calories + (meal.calories || 0), protein: acc.protein + (meal.protein || 0)
+}), { calories: 0, protein: 0 });
+const remainingCals = Math.max(0, plan.targetCalories - consumed.calories);
+
+useEffect(() => {
+const loadKey = async () => {
+if (settings.apiKeyStorageMode === 'session') {
+setApiKey(sessionStorage.getItem('gemini_api_key') || '');
+} else if (settings.apiKeyStorageMode === 'local_encrypted') {
+const encrypted = await dbGet('appSettings', 'encryptedKey');
+if (encrypted) setError("API Key 已加密，請先至設定頁面解鎖，或清除加密設定。");
+// In a real flow, you could prompt for password here, but we redirect user to settings for security.
+}
+};
+loadKey();
+
+dbGet('messages', 'ALL').then(msgs => {
+  if(msgs && msgs.length > 0) setMessages(msgs.sort((a:any,b:any)=>a.createdAt - b.createdAt).slice(-20));
+  else setMessages([{ id: Date.now().toString(), role: 'ai', content: '嗨！我是你的專屬營養顧問。今天想吃點什麼，或者有營養計畫上的問題嗎？', createdAt: Date.now() }]);
+});
+
+
+}, [settings]);
+
+useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+const handleSend = async () => {
+if (!input.trim() || !apiKey) return;
+const userMsg: Message = { id: Date.now().toString(), role: 'user', content: input.trim(), createdAt: Date.now() };
+const newMessages = [...messages, userMsg];
+setMessages(newMessages); setInput(''); setIsLoading(true); setError(null);
+await dbPut('messages', userMsg);
+
+try {
+  const prompt = generateSystemPrompt(profile, plan, consumed, todayMeals, settings);
+  // Limit history context to last 10 interactions to avoid token bloat
+  const historyContext = newMessages.slice(-10).map(m => ({...m, content: m.role === 'user' ? m.content : JSON.stringify(m.structuredResult)}));
+  
+  const responseText = await callGeminiAPI(apiKey, settings.selectedModel, prompt, input, historyContext);
+  
+  let structuredResult;
+  try {
+    structuredResult = JSON.parse(responseText);
+  } catch (e) {
+    console.warn("JSON parse failed, falling back to text", responseText);
+    structuredResult = { verdict: 'insufficient_information', headline: "處理您的請求時發生錯誤", adjustmentSuggestions: [responseText] };
   }
 
-  const NavButton = ({ id, icon: Icon, label }) => (
-    <button 
-      onClick={() => setCurrentView(id)}
-      className={`flex flex-col items-center p-3 w-full md:w-auto md:flex-row md:px-4 md:py-2 rounded-xl transition-colors ${currentView === id ? `${COLORS.primaryBg} text-white` : 'text-stone-500 hover:bg-stone-200'}`}
-    >
-      <Icon className="w-5 h-5 md:mr-2 mb-1 md:mb-0" />
-      <span className="text-xs md:text-sm font-medium">{label}</span>
-    </button>
-  );
+  const aiMsg: Message = { id: (Date.now() + 1).toString(), role: 'ai', content: '', structuredResult, createdAt: Date.now() };
+  setMessages([...newMessages, aiMsg]);
+  await dbPut('messages', aiMsg);
+} catch (err: any) {
+  setError(err.message);
+} finally {
+  setIsLoading(false);
+}
 
-  return (
-    <div className={`min-h-screen ${COLORS.bg} text-stone-800 font-sans selection:bg-teal-200`}>
-      {/* Top Navigation (Desktop) / Bottom Navigation (Mobile) */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 md:relative md:border-t-0 md:border-b md:mb-6 z-40">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="flex justify-between md:justify-start md:gap-2">
-            <div className="hidden md:flex items-center mr-8 font-bold text-teal-700">
-              <Utensils className="w-5 h-5 mr-2" /> AI營養顧問
-            </div>
-            <NavButton id="dashboard" icon={Activity} label="總覽" />
-            <NavButton id="chat" icon={MessageSquare} label="AI 顧問" />
-            <NavButton id="meals" icon={Utensils} label="飲食紀錄" />
-            <NavButton id="settings" icon={SettingsIcon} label="設定" />
-          </div>
+
+};
+
+const handleAddSuggestedMeal = async (nutrition: any, foodName: string) => {
+const newMeal: MealRecord = {
+id: Date.now().toString(), date: today, mealType: 'AI建議紀錄', foodName: foodName,
+portionDescription: '依 AI 建議估算', calories: nutrition.caloriesMax || 0, protein: nutrition.proteinGrams || 0,
+fat: nutrition.fatGrams || 0, carbohydrates: nutrition.carbohydrateGrams || 0, isEstimated: true, createdAt: Date.now()
+};
+await addMealRecord(newMeal);
+alert('已成功加入今日飲食紀錄！');
+};
+
+const renderStructuredAI = (msg: Message) => {
+if (!msg.structuredResult) return {msg.content};
+const res = msg.structuredResult;
+
+const verdictColors = {
+  can_eat: 'bg-green-50 text-green-800 border-green-200', can_eat_with_adjustment: 'bg-yellow-50 text-yellow-800 border-yellow-200',
+  not_recommended_today: 'bg-orange-50 text-orange-800 border-orange-200', avoid_for_safety: 'bg-red-50 text-red-800 border-red-200',
+  insufficient_information: 'bg-stone-50 text-stone-800 border-stone-200'
+};
+const vColor = verdictColors[res.verdict as keyof typeof verdictColors] || verdictColors.insufficient_information;
+
+return (
+  <div className="space-y-3 text-sm">
+    <div className={`p-3 rounded-lg border ${vColor} font-semibold`}>{res.headline || '分析結果'}</div>
+    
+    {res.safetyNotice && (
+      <div className="flex gap-2 items-start text-red-700 bg-red-50 p-2 rounded-lg border border-red-100">
+        <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+        <p>{res.safetyNotice}</p>
+      </div>
+    )}
+
+    {res.praise?.applicable && (
+      <div className="flex gap-2 items-start text-teal-700">
+        <CheckCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <p>{res.praise.text}</p>
+      </div>
+    )}
+    
+    {res.critique?.applicable && (
+      <div className="flex gap-2 items-start text-orange-700">
+        <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <p>{res.critique.text}</p>
+      </div>
+    )}
+
+    {res.estimatedNutrition && (
+      <div className="bg-stone-100 p-3 rounded-lg border border-stone-200 grid grid-cols-2 gap-2 text-xs">
+        <div>🔥 預估熱量: {res.estimatedNutrition.caloriesMin}~{res.estimatedNutrition.caloriesMax} kcal</div>
+        <div>🥩 蛋白質: {res.estimatedNutrition.proteinGrams}g</div>
+        <div>🥑 脂肪: {res.estimatedNutrition.fatGrams}g</div>
+        <div>🍚 碳水: {res.estimatedNutrition.carbohydrateGrams}g</div>
+      </div>
+    )}
+
+    {res.dailyImpact && <p className="text-stone-600 font-medium">💡 影響：{res.dailyImpact.text}</p>}
+
+    {res.adjustmentSuggestions && res.adjustmentSuggestions.length > 0 && (
+      <ul className="list-disc pl-5 text-stone-600 space-y-1">
+        {res.adjustmentSuggestions.map((s:string, i:number) => <li key={i}>{s}</li>)}
+      </ul>
+    )}
+
+    {res.estimatedNutrition && res.verdict !== 'avoid_for_safety' && (
+       <Button variant="outline" className="w-full text-xs py-1.5 mt-2" 
+          onClick={() => handleAddSuggestedMeal(res.estimatedNutrition, res.headline)}>
+         將此估算加入今日飲食
+       </Button>
+    )}
+  </div>
+);
+
+
+};
+
+return (
+
+
+🎯 目標 {profile.targetWeightKg}kg |
+總額 {plan.targetCalories} kcal |
+今日剩餘: {remainingCals} kcal
+
+<button onClick={async () => { if(window.confirm('確定清除對話？')) { await dbDeleteAll(); window.location.reload(); } }} className="text-stone-400 hover:text-orange-600">
+
+
+  <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-stone-50">
+    {messages.map(msg => (
+      <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+        <div className={`max-w-[85%] rounded-2xl p-4 ${msg.role === 'user' ? `${COLORS.primaryBg} text-white rounded-br-none` : 'bg-white border border-stone-200 text-stone-800 rounded-bl-none shadow-sm'}`}>
+          {msg.role === 'ai' ? renderStructuredAI(msg) : <p className="whitespace-pre-wrap">{msg.content}</p>}
         </div>
-      </nav>
+      </div>
+    ))}
+    {isLoading && (
+      <div className="flex justify-start">
+        <div className="bg-white border border-stone-200 p-4 rounded-2xl rounded-bl-none flex gap-2 items-center">
+          <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce"></div>
+          <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
+          <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{animationDelay: '0.4s'}}></div>
+        </div>
+      </div>
+    )}
+    <div ref={messagesEndRef} />
+  </div>
 
-      <main className="p-4 pb-24 md:pb-8 max-w-6xl mx-auto">
-        {currentView === 'dashboard' && <DashboardView profile={profile} plan={plan} meals={meals} setView={setCurrentView} />}
-        {currentView === 'chat' && <ChatView profile={profile} plan={plan} meals={meals} settings={settings} addMealRecord={addMealRecord} updateProfileAndPlan={updateProfileAndPlan} />}
-        {currentView === 'meals' && <MealView meals={meals} addMealRecord={addMealRecord} />}
-        {currentView === 'settings' && <SettingsView settings={settings} setSettings={setSettings} setView={setCurrentView} refreshApp={loadData} />}
-      </main>
+  <div className="p-4 bg-white border-t border-stone-200">
+    {!apiKey && <div className="mb-2 text-sm text-orange-700">⚠️ 請先至「設定」頁面輸入 API Key。</div>}
+    {error && <div className="mb-2 text-sm text-red-600">{error}</div>}
+    <div className="flex gap-2">
+      <input
+        type="text" value={input} onChange={e => setInput(e.target.value)}
+        onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
+        placeholder={apiKey ? "問問我今天可以吃什麼？" : "無法連線至 AI"}
+        disabled={!apiKey || isLoading}
+        className="flex-1 p-3 border border-stone-300 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-stone-50"
+      />
+      <Button onClick={handleSend} disabled={!apiKey || isLoading || !input.trim()}>送出</Button>
     </div>
-  );
+  </div>
+</div>
+
+
+);
+};
+
+/* STREAMING_CHUNK: 實作飲食紀錄 CRUD 與圖表 */
+// --- Views: Meals & Trends ---
+const MealView = ({ meals, addMealRecord, deleteMealRecord }: any) => {
+const [foodName, setFoodName] = useState(''); const [calories, setCalories] = useState('');
+const [protein, setProtein] = useState(''); const [fat, setFat] = useState(''); const [carbs, setCarbs] = useState('');
+
+const today = new Date().toISOString().split('T')[0];
+const sortedMeals = [...meals].sort((a,b) => b.createdAt - a.createdAt);
+
+const handleSave = async (e: React.FormEvent) => {
+e.preventDefault();
+if(!foodName || !calories) return;
+const newMeal: MealRecord = {
+id: Date.now().toString(), date: today, mealType: '自訂', foodName, portionDescription: '1份',
+calories: Number(calories), protein: Number(protein || 0), fat: Number(fat || 0), carbohydrates: Number(carbs || 0),
+isEstimated: false, createdAt: Date.now()
+};
+await addMealRecord(newMeal);
+setFoodName(''); setCalories(''); setProtein(''); setFat(''); setCarbs('');
+};
+
+return (
+
+
+<form onSubmit={handleSave} className={${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 sticky top-6}>
+ 新增紀錄
+<Input label="食物名稱" value={foodName} onChange={(e:any)=>setFoodName(e.target.value)} placeholder="例：雞胸肉便當" />
+<Input label="熱量 (kcal)" type="number" value={calories} onChange={(e:any)=>setCalories(e.target.value)} />
+
+<Input label="蛋白質" type="number" value={protein} onChange={(e:any)=>setProtein(e.target.value)} placeholder="g" />
+<Input label="脂肪" type="number" value={fat} onChange={(e:any)=>setFat(e.target.value)} placeholder="g" />
+<Input label="碳水" type="number" value={carbs} onChange={(e:any)=>setCarbs(e.target.value)} placeholder="g" />
+
+<Button type="submit" className="w-full mt-2" disabled={!foodName || !calories}>儲存紀錄
+
+
+
+歷史紀錄
+{sortedMeals.length === 0 ? (
+目前尚無飲食紀錄。
+) : (
+sortedMeals.map((m: MealRecord) => (
+<div key={m.id} className={${COLORS.card} p-4 rounded-xl border border-stone-200 flex justify-between items-center shadow-sm}>
+
+{m.date}
+{m.foodName}
+
+P: {m.protein}g | F: {m.fat}g | C: {m.carbohydrates}g {m.isEstimated && (AI估算)}
+
+
+
+{m.calories} kcal
+<button onClick={() => deleteMealRecord(m.id)} className="p-2 text-stone-300 hover:text-red-500 transition-colors">
+
+
+))
+)}
+
+
+)
+}
+
+const WeightTrendsView = ({ weightRecords, targetWeight }: { weightRecords: WeightRecord[], targetWeight: number }) => {
+// Simple pure SVG rendering for weight trend to avoid external charting libraries
+if (weightRecords.length < 2) return 需要至少兩筆體重紀錄才能顯示趨勢。;
+
+const sorted = [...weightRecords].sort((a,b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+const weights = sorted.map(r => r.weightKg);
+const minW = Math.min(...weights, targetWeight) - 2;
+const maxW = Math.max(...weights, targetWeight) + 2;
+const range = maxW - minW;
+
+const getPoints = () => sorted.map((r, i) => {
+const x = (i / (sorted.length - 1)) * 100;
+const y = 100 - ((r.weightKg - minW) / range) * 100;
+return ${x},${y};
+}).join(' ');
+
+const targetY = 100 - ((targetWeight - minW) / range) * 100;
+
+return (
+
+<div className={${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200}>
+ 體重趨勢圖
+
+{/* Target Line /}
+<div className="absolute w-full border-t-2 border-dashed border-teal-500" style={{ top: ${targetY}% }}>
+目標 {targetWeight} kg
+
+{/ SVG Line Chart */}
+
+
+{sorted.map((r, i) => (
+<circle key={r.id} cx={${(i / (sorted.length - 1)) * 100}%} cy={${100 - ((r.weightKg - minW) / range) * 100}%} r="4" fill="#0d9488" />
+))}
+
+
+
+{sorted[0].date}
+{sorted[sorted.length-1].date}
+
+
+
+);
+};
+
+/* STREAMING_CHUNK: 實作系統設定與資料備份功能 */
+// --- Views: Settings & Data Management ---
+const SettingsView = ({ settings, setSettings, profile, updateProfile, refreshApp }: any) => {
+const [tempKey, setTempKey] = useState(''); const [showKey, setShowKey] = useState(false);
+const [unlockPassword, setUnlockPassword] = useState(''); const [models, setModels] = useState<string[]>(settings.availableModels || []);
+const [message, setMessage] = useState({ type: '', text: '' });
+const fileInputRef = useRef(null);
+
+useEffect(() => {
+if (settings.apiKeyStorageMode === 'session') setTempKey(sessionStorage.getItem('gemini_api_key') || '');
+}, [settings]);
+
+const saveSettings = async (newSettings: AppSettings) => {
+await dbPut('appSettings', newSettings); setSettings(newSettings);
+};
+
+const handleSaveApiKey = async (mode: string) => {
+try {
+if (mode === 'none') {
+sessionStorage.removeItem('gemini_api_key'); await dbDelete('appSettings', 'encryptedKey');
+setMessage({ type: 'success', text: '已清除 API Key。' });
+} else if (mode === 'session') {
+if (!tempKey) throw new Error("請輸入 API Key");
+sessionStorage.setItem('gemini_api_key', tempKey);
+setMessage({ type: 'success', text: 'API Key 已儲存於暫時工作階段。' });
+} else if (mode === 'local_encrypted') {
+if (!tempKey || !unlockPassword) throw new Error("請輸入 API Key 與自訂解鎖密碼");
+const encrypted = await encryptData(tempKey, unlockPassword);
+await dbPut('appSettings', encrypted, 'encryptedKey');
+setMessage({ type: 'success', text: 'API Key 已加密並儲存於本機。請務必牢記您的密碼！' });
+}
+saveSettings({ ...settings, apiKeyStorageMode: mode as AppSettings['apiKeyStorageMode'] });
+} catch (e: any) { setMessage({ type: 'error', text: e.message }); }
+};
+
+const exportData = async () => {
+const p = await dbGet('profile', 'ALL'); const plan = await dbGet('nutritionPlan', 'ALL');
+const meals = await dbGet('mealRecords', 'ALL'); const weight = await dbGet('weightRecords', 'ALL');
+const dump = { profile: p[0], plan: plan[0], meals, weight, exportDate: new Date().toISOString() };
+
+const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+const url = URL.createObjectURL(blob); const a = document.createElement('a');
+a.href = url; a.download = `ainutrition_backup_${new Date().getTime()}.json`;
+a.click(); URL.revokeObjectURL(url);
+
+
+};
+
+const importData = async (e: React.ChangeEvent) => {
+const file = e.target.files?.[0]; if (!file) return;
+const reader = new FileReader();
+reader.onload = async (event) => {
+try {
+const data = JSON.parse(event.target?.result as string);
+if(!data.profile || !data.plan) throw new Error("檔案格式錯誤或缺少必要資料");
+if(window.confirm("匯入將覆蓋現有資料（API Key除外），確定繼續？")) {
+await dbPut('profile', data.profile); await dbPut('nutritionPlan', data.plan);
+if(data.meals) for(const m of data.meals) await dbPut('mealRecords', m);
+if(data.weight) for(const w of data.weight) await dbPut('weightRecords', w);
+setMessage({ type: 'success', text: '資料匯入成功，請重新整理頁面。' });
+setTimeout(() => window.location.reload(), 1500);
+}
+} catch (err: any) { setMessage({ type: 'error', text: "匯入失敗: " + err.message }); }
+};
+reader.readAsText(file);
+};
+
+return (
+
+
+ 系統設定
+
+{message.text && (
+<div className={p-4 rounded-xl font-medium ${message.type === 'error' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}}>
+{message.text}
+
+)}
+
+  {/* Profile Setting Quick Edit */}
+  <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
+    <h3 className="text-lg font-semibold mb-4">更新個人體重資料</h3>
+    <div className="flex gap-4 items-end">
+      <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg} onChange={(e:any)=>updateProfile('currentWeightKg', Number(e.target.value))} />
+      <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg} onChange={(e:any)=>updateProfile('targetWeightKg', Number(e.target.value))} />
+    </div>
+    <p className="text-xs text-stone-500">提示：修改體重後，系統會自動重新計算您的熱量與營養計畫。</p>
+  </div>
+
+  <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
+    <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-teal-600"/> Gemini API Key 安全設定</h3>
+    <p className="text-sm text-stone-600 mb-4">API Key 在呼叫時會於瀏覽器中運作。強烈建議選擇「不保存」或「工作階段」，避免外洩。</p>
+    <div className="relative mb-4">
+      <Input label="Google Gemini API Key" type={showKey ? "text" : "password"} value={tempKey} onChange={(e:any) => setTempKey(e.target.value)} placeholder="AIzaSy..." />
+      <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-3 top-[34px] text-stone-400">
+        {showKey ? <EyeOff className="w-5 h-5"/> : <Eye className="w-5 h-5"/>}
+      </button>
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="border border-stone-200 p-4 rounded-xl flex flex-col">
+        <h4 className="font-medium mb-2">不保存 (高安全)</h4>
+        <Button variant="outline" className="w-full mt-auto" onClick={() => handleSaveApiKey('none')}>清除紀錄</Button>
+      </div>
+      <div className="border border-stone-200 p-4 rounded-xl flex flex-col bg-teal-50">
+        <h4 className="font-medium mb-2">工作階段 (中安全)</h4>
+        <Button className="w-full mt-auto" onClick={() => handleSaveApiKey('session')}>存入 Session</Button>
+      </div>
+      <div className="border border-stone-200 p-4 rounded-xl">
+        <h4 className="font-medium mb-2">本機加密 (最方便)</h4>
+        <Input type="password" placeholder="自訂解鎖密碼" value={unlockPassword} onChange={(e:any)=>setUnlockPassword(e.target.value)} />
+        <Button variant="secondary" className="w-full mt-1" onClick={() => handleSaveApiKey('local_encrypted')}>加密並保存</Button>
+      </div>
+    </div>
+  </div>
+
+  <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col gap-4`}>
+     <h3 className="text-lg font-semibold flex items-center gap-2"><Save className="w-5 h-5 text-teal-600"/> 資料備份與還原</h3>
+     <div className="flex gap-4">
+        <Button onClick={exportData}><Download className="w-4 h-4"/> 匯出資料 (JSON)</Button>
+        <Button variant="secondary" onClick={() => fileInputRef.current?.click()}><Upload className="w-4 h-4"/> 匯入資料</Button>
+        <input type="file" ref={fileInputRef} onChange={importData} accept=".json" className="hidden" />
+     </div>
+     <Button variant="danger" className="w-full md:w-auto self-start mt-4" onClick={async () => {
+        if (window.confirm("警告：這將徹底刪除本機所有資料且無法復原，確定繼續？")) { await dbDeleteAll(); window.location.reload(); }
+     }}><Trash2 className="w-4 h-4"/> 刪除所有本機資料</Button>
+  </div>
+</div>
+
+
+);
+};
+
+/* STREAMING_CHUNK: 主應用程式框架與路由 */
+// --- Main App Component ---
+export default function App() {
+const [isLoaded, setIsLoaded] = useState(false);
+const [profile, setProfile] = useState<Profile | null>(null);
+const [plan, setPlan] = useState<NutritionPlan | null>(null);
+const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+const [meals, setMeals] = useState<MealRecord[]>([]);
+const [weights, setWeights] = useState<WeightRecord[]>([]);
+const [currentView, setCurrentView] = useState('onboarding');
+
+const loadData = useCallback(async () => {
+try {
+const p = await dbGet('profile', 'ALL'); const pl = await dbGet('nutritionPlan', 'ALL');
+const s = await dbGet('appSettings', 'ALL'); const m = await dbGet('mealRecords', 'ALL');
+const w = await dbGet('weightRecords', 'ALL');
+if (p.length > 0) {
+setProfile(p[0]); setPlan(pl[0]); setSettings(s[0] || DEFAULT_SETTINGS);
+setMeals(m || []); setWeights(w || []); setCurrentView('dashboard');
+}
+} catch (e) { console.error("Failed to load DB", e); }
+finally { setIsLoaded(true); }
+}, []);
+
+useEffect(() => { loadData(); }, [loadData]);
+
+const handleOnboardingComplete = (p: Profile, pl: NutritionPlan, s: AppSettings) => {
+setProfile(p); setPlan(pl); setSettings(s); setCurrentView('dashboard');
+};
+
+const updateProfile = async (key: keyof Profile, value: any) => {
+if (!profile) return;
+const newProfile = { ...profile, [key]: value, updatedAt: Date.now() };
+const newPlan = calculateNutrition(newProfile);
+await dbPut('profile', newProfile); await dbPut('nutritionPlan', newPlan);
+
+if (key === 'currentWeightKg') {
+  const wRec = { id: Date.now().toString(), date: new Date().toISOString().split('T')[0], weightKg: value };
+  await dbPut('weightRecords', wRec); setWeights([...weights, wRec]);
+}
+setProfile(newProfile); setPlan(newPlan);
+
+
+};
+
+const addMealRecord = async (meal: MealRecord) => {
+await dbPut('mealRecords', meal); setMeals([...meals, meal]);
+};
+const deleteMealRecord = async (id: string) => {
+await dbDelete('mealRecords', id); setMeals(meals.filter(m => m.id !== id));
+};
+
+if (!isLoaded) return ;
+if (currentView === 'onboarding') return ;
+
+const NavButton = ({ id, icon: Icon, label }: any) => (
+<button onClick={() => setCurrentView(id)} className={flex flex-col items-center p-3 w-full md:w-auto md:flex-row md:px-4 md:py-2 rounded-xl transition-colors ${currentView === id ? ${COLORS.primaryBg} text-white shadow-md : 'text-stone-500 hover:bg-stone-200'}}>
+ {label}
+
+);
+
+return (
+<div className={min-h-screen ${COLORS.bg} text-stone-800 font-sans selection:bg-teal-200 pb-20 md:pb-0}>
+
+
+
+
+ AI 營養顧問
+
+
+
+
+
+
+
+
+
+
+  <main className="p-4 max-w-6xl mx-auto mt-4 md:mt-0">
+    {currentView === 'dashboard' && profile && plan && <DashboardView profile={profile} plan={plan} meals={meals} setView={setCurrentView} />}
+    {currentView === 'chat' && profile && plan && <ChatView profile={profile} plan={plan} meals={meals} settings={settings} addMealRecord={addMealRecord} />}
+    {currentView === 'meals' && <MealView meals={meals} addMealRecord={addMealRecord} deleteMealRecord={deleteMealRecord} />}
+    {currentView === 'trends' && profile && <WeightTrendsView weightRecords={weights} targetWeight={profile.targetWeightKg} />}
+    {currentView === 'settings' && profile && <SettingsView settings={settings} setSettings={setSettings} profile={profile} updateProfile={updateProfile} refreshApp={loadData} />}
+  </main>
+</div>
+
+
+);
 }
