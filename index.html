@@ -6,10 +6,29 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="拇指公主">
-  <link rel="apple-touch-icon" href="https://placehold.co/180x180/0d9488/ffffff?text=AI">
-  
-  <title>拇指公主</title>
+  <title>拇指公主 - AI 營養顧問</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            morandi: {
+              bg: '#F3F1EC',
+              card: '#FCFCFB',
+              primary: '#7B8B82',
+              primaryHover: '#65756C',
+              surface: '#EAE8E3',
+              text: '#484848',
+              textLight: '#858585',
+              border: '#E1DFD9',
+              highlight: '#B69A8E'
+            }
+          }
+        }
+      }
+    }
+  </script>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -21,156 +40,139 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     body { -webkit-tap-highlight-color: transparent; }
-    .safe-pb { padding-bottom: env(safe-area-inset-bottom, 20px); }
+    .safe-pb { padding-bottom: env(safe-area-inset-bottom, 24px); }
   </style>
 </head>
-<body class="bg-stone-50 text-stone-800 font-sans selection:bg-teal-200">
+<body class="bg-morandi-bg text-morandi-text font-sans selection:bg-morandi-primary selection:text-white">
   <div id="root"></div>
 
   <script type="text/babel">
     const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
-    // --- Constants ---
-    const DB_NAME = 'AINutritionAdvisorDB';
-    const DB_VERSION = 3; 
-    const COLORS = {
-      bg: 'bg-stone-50', primary: 'text-teal-700', primaryBg: 'bg-teal-600', primaryHover: 'hover:bg-teal-700',
-      warn: 'text-orange-700', warnBg: 'bg-orange-600', text: 'text-stone-800', textLight: 'text-stone-500',
-      border: 'border-stone-200', card: 'bg-white'
-    };
+    const DB_NAME = 'ThumbelinaAdvisorDB';
+    const DB_VERSION = 5;
 
     const DEFAULT_SETTINGS = {
-      selectedModel: 'gemini-1.5-flash', availableModels: [], modelListUpdatedAt: null, advisorTone: 'direct',
-      praiseLevel: 'medium', criticismLevel: 'medium', mealScoringEnabled: true, theme: 'light', apiKeyStorageMode: 'none'
+      selectedModel: 'gemini-1.5-flash',
+      availableModels: [
+        { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash (推薦快速, 15次/分)' },
+        { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro (進階, 2次/分)' }
+      ],
+      modelListUpdatedAt: null,
+      advisorTone: 'encouraging',
+      apiKeyStorageMode: 'none',
+      encryptedApiKeyData: null,
+      plainApiKey: null
     };
 
-    // --- Icons ---
-    const Icons = {
-      Activity: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>,
-      Edit2: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>,
-      Settings: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>,
-      MessageSquare: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>,
-      Utensils: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path><path d="M7 2v20"></path><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path></svg>,
-      TrendingUp: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>,
-      ShieldCheck: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>,
-      Download: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>,
-      Upload: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>,
-      Trash2: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>,
-      RefreshCw: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>,
-      Eye: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>,
-      EyeOff: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>,
-      Save: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>,
-      AlertTriangle: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>,
-      CheckCircle: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>,
-      Plus: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>,
-      Info: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>,
-      Smartphone: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>,
-      Zap: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>,
-      Flame: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path></svg>,
-      Sparkles: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path></svg>,
-      ArrowRightCircle: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 16 16 12 12 8"></polyline><line x1="8" y1="12" x2="16" y2="12"></line></svg>,
-      Key: (p) => <svg {...p} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"></path><path d="m21 2-9.6 9.6"></path><circle cx="7.5" cy="15.5" r="5.5"></circle></svg>
+    // --- SVG Icon 元件庫 ---
+    const Icon = ({ name, className = "w-5 h-5" }) => {
+      const p = { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className };
+      switch(name) {
+        case 'home': return <svg {...p}><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>;
+        case 'bot': return <svg {...p}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>;
+        case 'meal': return <svg {...p}><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path><path d="M7 2v20"></path><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path></svg>;
+        case 'chart': return <svg {...p}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>;
+        case 'target': return <svg {...p}><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>;
+        case 'user': return <svg {...p}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>;
+        case 'settings': return <svg {...p}><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>;
+        case 'edit': return <svg {...p}><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>;
+        case 'trash': return <svg {...p}><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>;
+        case 'bolt': return <svg {...p}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>;
+        case 'check': return <svg {...p}><polyline points="20 6 9 17 4 12"></polyline></svg>;
+        default: return <svg {...p}><circle cx="12" cy="12" r="10"></circle></svg>;
+      }
     };
 
-    // --- IndexedDB Wrapper ---
-    const initDB = () => {
+    // --- IndexedDB 核心管理層 ---
+    const openDB = () => {
       return new Promise((resolve, reject) => {
         const request = indexedDB.open(DB_NAME, DB_VERSION);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => resolve(request.result);
-        request.onupgradeneeded = (e) => {
-          const db = e.target.result;
-          if (!db.objectStoreNames.contains('profile')) db.createObjectStore('profile');
-          if (!db.objectStoreNames.contains('nutritionPlan')) db.createObjectStore('nutritionPlan');
-          if (!db.objectStoreNames.contains('weightRecords')) db.createObjectStore('weightRecords', { keyPath: 'id' });
-          if (!db.objectStoreNames.contains('mealRecords')) db.createObjectStore('mealRecords', { keyPath: 'id' });
-          if (!db.objectStoreNames.contains('exerciseRecords')) db.createObjectStore('exerciseRecords', { keyPath: 'id' });
-          if (!db.objectStoreNames.contains('conversations')) db.createObjectStore('conversations', { keyPath: 'id' });
-          if (!db.objectStoreNames.contains('messages')) db.createObjectStore('messages', { keyPath: 'id' });
-          if (!db.objectStoreNames.contains('appSettings')) db.createObjectStore('appSettings');
+        request.onupgradeneeded = (event) => {
+          const db = event.target.result;
+          const stores = ['profile', 'nutritionPlan', 'weightRecords', 'mealRecords', 'workoutRecords', 'conversations', 'messages', 'appSettings'];
+          stores.forEach(store => {
+            if (!db.objectStoreNames.contains(store)) {
+              db.createObjectStore(store, { keyPath: store === 'weightRecords' ? 'date' : 'id', autoIncrement: ['mealRecords', 'workoutRecords', 'messages'].includes(store) });
+            }
+          });
         };
       });
     };
 
-    const dbGet = async (storeName, key = 'data') => {
-      const db = await initDB();
+    const dbGet = async (storeName, key) => {
+      const db = await openDB();
       return new Promise((resolve, reject) => {
-        const transaction = db.transaction(storeName, 'readonly');
-        const store = transaction.objectStore(storeName);
-        const request = key === 'ALL' ? store.getAll() : store.get(key);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
+        const tx = db.transaction(storeName, 'readonly');
+        const store = tx.objectStore(storeName);
+        const req = key !== undefined ? store.get(key) : store.getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
       });
     };
 
-    const dbPut = async (storeName, data, key = 'data') => {
-      const db = await initDB();
+    const dbPut = async (storeName, value) => {
+      const db = await openDB();
       return new Promise((resolve, reject) => {
-        const transaction = db.transaction(storeName, 'readwrite');
-        const store = transaction.objectStore(storeName);
-        const request = key && !store.keyPath ? store.put(data, key) : store.put(data);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.put(value);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
       });
     };
 
     const dbDelete = async (storeName, key) => {
-        const db = await initDB();
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.delete(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    };
+
+    const dbClearAll = async () => {
+      const db = await openDB();
+      const stores = ['profile', 'nutritionPlan', 'weightRecords', 'mealRecords', 'workoutRecords', 'conversations', 'messages', 'appSettings'];
+      return Promise.all(stores.map(storeName => {
         return new Promise((resolve, reject) => {
-            const transaction = db.transaction(storeName, 'readwrite');
-            const store = transaction.objectStore(storeName);
-            const request = store.delete(key);
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
+          const tx = db.transaction(storeName, 'readwrite');
+          const store = tx.objectStore(storeName);
+          const req = store.clear();
+          req.onsuccess = resolve;
+          req.onerror = reject;
         });
+      }));
     };
 
-    const dbDeleteAll = async () => {
-      const db = await initDB();
-      const stores = ['profile', 'nutritionPlan', 'weightRecords', 'mealRecords', 'exerciseRecords', 'conversations', 'messages', 'appSettings'];
-      for (const storeName of stores) {
-        if(db.objectStoreNames.contains(storeName)){
-           await new Promise((resolve) => {
-             const tx = db.transaction(storeName, 'readwrite');
-             tx.objectStore(storeName).clear().onsuccess = resolve;
-           });
-        }
-      }
-    };
-
-    // --- Web Crypto API (AES-GCM) ---
-    const getCryptoKey = async (password, salt) => {
+    // --- Web Crypto API 加密層 ---
+    const encryptApiKey = async (apiKey, password) => {
       const enc = new TextEncoder();
-      const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveBits', 'deriveKey']);
-      return crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
-        keyMaterial, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']
-      );
-    };
-
-    const encryptData = async (text, password) => {
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const key = await getCryptoKey(password, salt);
-      const enc = new TextEncoder();
-      const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(text));
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const keyMaterial = await window.crypto.subtle.importKey("raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]);
+      const key = await window.crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+      const encrypted = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(apiKey));
       return { ciphertext: Array.from(new Uint8Array(encrypted)), salt: Array.from(salt), iv: Array.from(iv) };
     };
 
-    const decryptData = async (encryptedObj, password) => {
+    const decryptApiKey = async (encryptedData, password) => {
       try {
-        const key = await getCryptoKey(password, new Uint8Array(encryptedObj.salt));
-        const decrypted = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: new Uint8Array(encryptedObj.iv) },
-          key, new Uint8Array(encryptedObj.ciphertext)
-        );
+        const enc = new TextEncoder();
+        const keyMaterial = await window.crypto.subtle.importKey("raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]);
+        const key = await window.crypto.subtle.deriveKey({ name: "PBKDF2", salt: new Uint8Array(encryptedData.salt), iterations: 100000, hash: "SHA-256" }, keyMaterial, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        const decrypted = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(encryptedData.iv) }, key, new Uint8Array(encryptedData.ciphertext));
         return new TextDecoder().decode(decrypted);
       } catch (e) {
-        throw new Error('解密失敗，密碼可能錯誤或資料損毀');
+        throw new Error("密碼錯誤或資料損毀");
       }
     };
 
-    // --- Nutrition Math ---
+    // --- 權威營養與熱量計算邏輯 ---
     const calculateBMR = (p) => {
       let bmr = (10 * p.currentWeightKg) + (6.25 * p.heightCm) - (5 * p.age);
       if (p.biologicalSex === 'male') bmr += 5;
@@ -182,1182 +184,987 @@
     const calculateTDEE = (p, bmr) => {
       const workMult = { sedentary: 1.15, light: 1.25, moderate: 1.4, high: 1.6, extreme: 1.8 };
       let baseTDEE = bmr * (workMult[p.workActivityLevel] || 1.2);
-      
-      const intensityCalPerMin = { low: 4, medium: 7, high: 10 }; 
-      const exerciseCalsPerWeek = p.workoutsPerWeek * p.workoutDurationMinutes * (intensityCalPerMin[p.workoutIntensity] || 5);
-      const dailyExerciseCals = exerciseCalsPerWeek / 7;
-      
-      return baseTDEE + dailyExerciseCals;
+      const avgMET = 5.0; 
+      const weeklyExerciseMinutes = p.workoutsPerWeek * p.workoutDurationMinutes;
+      const weeklyExerciseCalories = avgMET * p.currentWeightKg * (weeklyExerciseMinutes / 60);
+      return baseTDEE + (weeklyExerciseCalories / 7);
     };
 
-    const calculateNutrition = (profile) => {
-      const bmr = calculateBMR(profile);
-      const tdee = calculateTDEE(profile, bmr);
-      
+    const calculateNutrition = (p) => {
+      const bmr = calculateBMR(p);
+      const tdee = calculateTDEE(p, bmr);
       let targetCalories = tdee;
       let proteinGrams = 0, fatGrams = 0, carbohydrateGrams = 0;
-      let estimatedWeeklyWeightChange = 0; 
       const speedMultipliers = { conservative: 0.6, normal: 1, aggressive: 1.4 };
-      const speedFlag = speedMultipliers[profile.goalSpeed] || 1;
+      const speedFlag = speedMultipliers[p.goalSpeed] || 1;
+      const proteinFactor = p.workoutsPerWeek >= 3 ? 2.2 : 1.8;
 
-      if (profile.primaryGoal === 'fat_loss' || profile.primaryGoal === 'weight_loss') {
-        let deficit = 500 * speedFlag;
-        const maxDeficit = tdee * 0.25; 
-        if (deficit > maxDeficit) deficit = maxDeficit;
-        
-        targetCalories = tdee - deficit;
-        const minCalories = profile.biologicalSex === 'female' ? 1200 : 1500;
-        if (targetCalories < minCalories) targetCalories = minCalories; 
-        
-        estimatedWeeklyWeightChange = -((tdee - targetCalories) * 7) / 7700;
-        
-        proteinGrams = profile.currentWeightKg * (profile.workoutsPerWeek >= 3 ? 2.2 : 1.8);
-        fatGrams = (targetCalories * 0.25) / 9; 
+      if (p.primaryGoal === 'fat_loss' || p.primaryGoal === 'weight_loss') {
+        targetCalories = tdee - (500 * speedFlag);
+        const minCalories = p.biologicalSex === 'female' ? 1200 : 1500;
+        targetCalories = Math.max(targetCalories, minCalories);
+        proteinGrams = p.currentWeightKg * proteinFactor;
+        fatGrams = (targetCalories * 0.25) / 9;
         carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
-
-      } else if (profile.primaryGoal === 'muscle_gain') {
-        let surplus = 300 * speedFlag;
-        targetCalories = tdee + surplus;
-        estimatedWeeklyWeightChange = ((targetCalories - tdee) * 7) / 7700;
-        
-        proteinGrams = profile.currentWeightKg * 1.8; 
+      } else if (p.primaryGoal === 'muscle_gain') {
+        targetCalories = tdee + (300 * speedFlag);
+        proteinGrams = p.currentWeightKg * 2.2;
         fatGrams = (targetCalories * 0.25) / 9;
         carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
       } else {
         targetCalories = tdee;
-        proteinGrams = profile.currentWeightKg * 2.0; 
+        proteinGrams = p.currentWeightKg * 1.8;
         fatGrams = (targetCalories * 0.3) / 9;
         carbohydrateGrams = (targetCalories - (proteinGrams * 4) - (fatGrams * 9)) / 4;
       }
 
-      if (carbohydrateGrams < 50) carbohydrateGrams = 50; 
-
-      const estimatedWeeksToGoal = profile.targetWeightKg !== profile.currentWeightKg && estimatedWeeklyWeightChange !== 0 
-        ? Math.abs(profile.targetWeightKg - profile.currentWeightKg) / Math.abs(estimatedWeeklyWeightChange)
-        : 0;
+      const diffKg = p.targetWeightKg - p.currentWeightKg;
+      const weeklyChange = (targetCalories - tdee) * 7 / 7700;
+      const weeksToGoal = weeklyChange !== 0 ? Math.abs(diffKg / weeklyChange) : 0;
 
       return {
         bmr: Math.round(bmr), tdee: Math.round(tdee), targetCalories: Math.round(targetCalories),
         calorieAdjustment: Math.round(targetCalories - tdee), proteinGrams: Math.round(proteinGrams),
-        fatGrams: Math.round(fatGrams), carbohydrateGrams: Math.round(carbohydrateGrams),
-        estimatedWeeklyWeightChange, estimatedWeeksToGoal: Math.round(estimatedWeeksToGoal),
-        calculationMethod: 'mifflin_st_jeor', calculationVersion: 1, lastCalculatedAt: Date.now(), isManualOverride: false
+        fatGrams: Math.round(fatGrams), carbohydrateGrams: Math.round(Math.max(50, carbohydrateGrams)),
+        estimatedWeeklyWeightChange: parseFloat(weeklyChange.toFixed(2)), estimatedWeeksToGoal: parseFloat(weeksToGoal.toFixed(1)),
+        calculationMethod: 'ACSM & ISSN Guidelines'
       };
     };
 
-    // --- UI Components ---
-    const Button = ({ children, onClick, variant = 'primary', className = '', disabled = false, type="button" }) => {
-      const base = "px-4 py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2";
-      const variants = {
-        primary: `${COLORS.primaryBg} text-white ${COLORS.primaryHover} disabled:opacity-50`,
-        secondary: `bg-stone-200 ${COLORS.text} hover:bg-stone-300 disabled:opacity-50`,
-        outline: `border-2 border-teal-600 ${COLORS.primary} hover:bg-teal-50 disabled:opacity-50`,
-        danger: `${COLORS.warnBg} text-white hover:bg-orange-700 disabled:opacity-50`,
-        ghost: "text-stone-500 hover:bg-stone-200 hover:text-stone-800 disabled:opacity-50"
-      };
+    // --- 共用 UI 元件 ---
+    const ModalDialog = ({ isOpen, title, children, onClose }) => {
+      if (!isOpen) return null;
       return (
-        <button type={type} onClick={onClick} disabled={disabled} className={`${base} ${variants[variant]} ${className}`}>
-          {children}
-        </button>
-      );
-    };
-
-    const Input = ({ label, type = 'text', value, onChange, placeholder, hint, disabled=false }) => (
-      <div className="mb-4 w-full">
-        {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
-        <input
-          type={type} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled}
-          className="w-full p-2 text-base border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all disabled:bg-stone-100 disabled:text-stone-500"
-        />
-        {hint && <p className="text-xs text-stone-500 mt-1">{hint}</p>}
-      </div>
-    );
-
-    const Select = ({ label, value, onChange, options, hint }) => (
-      <div className="mb-4 w-full">
-        {label && <label className={`block text-sm font-medium ${COLORS.text} mb-1`}>{label}</label>}
-        <select
-          value={value} onChange={onChange}
-          className="w-full p-2 text-base border border-stone-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
-        >
-          {options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-        </select>
-        {hint && <p className="text-xs text-stone-500 mt-1">{hint}</p>}
-      </div>
-    );
-
-    const ProgressBar = ({ label, current, max, unit, colorClass = "bg-teal-500" }) => {
-      const percent = Math.min(100, Math.max(0, (current / (max || 1)) * 100));
-      return (
-        <div className="mb-3">
-          <div className="flex justify-between text-sm mb-1">
-            <span className="font-medium text-stone-700">{label}</span>
-            <span className="text-stone-500">{Math.round(current)} / {Math.round(max)} {unit} ({Math.round(percent)}%)</span>
-          </div>
-          <div className="w-full bg-stone-200 rounded-full h-2.5">
-            <div className={`h-2.5 rounded-full ${colorClass} transition-all duration-500`} style={{ width: `${percent}%` }}></div>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-morandi-text/40 backdrop-blur-sm p-4 animate-fadeIn">
+          <div className="bg-morandi-card rounded-2xl shadow-xl max-w-md w-full p-6 animate-slideUp border border-morandi-border max-h-[90vh] overflow-y-auto">
+            <h3 className="text-lg font-bold text-morandi-text mb-3">{title}</h3>
+            <div className="text-sm text-morandi-textLight mb-5 whitespace-pre-line leading-relaxed">{children}</div>
+            <div className="flex justify-end gap-2">
+              <button onClick={onClose} className="px-4 py-2 bg-morandi-surface text-morandi-text font-medium rounded-xl hover:bg-morandi-border transition">關閉</button>
+            </div>
           </div>
         </div>
       );
     };
 
-    // --- Views: Onboarding ---
-    const OnboardingView = ({ onComplete, showAlert }) => {
-      const [step, setStep] = useState(1);
-      const [profile, setProfile] = useState({
-        age: 30, biologicalSex: 'neutral', heightCm: 170, currentWeightKg: 70, targetWeightKg: 65,
-        workActivityLevel: 'light', workoutsPerWeek: 3, workoutDurationMinutes: 45, workoutIntensity: 'medium',
-        primaryGoal: 'fat_loss', goalSpeed: 'normal', dietaryPreferences: '均衡', avoidedFoods: '', allergies: '', healthRestrictions: ''
-      });
+    const ConfirmDialog = ({ isOpen, title, message, onConfirm, onCancel }) => {
+      if (!isOpen) return null;
+      return (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-morandi-text/40 backdrop-blur-sm p-4 animate-fadeIn">
+          <div className="bg-morandi-card rounded-2xl shadow-xl max-w-md w-full p-6 animate-slideUp border border-morandi-border">
+            <h3 className="text-lg font-bold text-morandi-text mb-2">{title}</h3>
+            <p className="text-sm text-morandi-textLight mb-6 leading-relaxed">{message}</p>
+            <div className="flex justify-end gap-3">
+              <button onClick={onCancel} className="px-4 py-2 bg-morandi-surface text-morandi-text font-medium rounded-xl hover:bg-morandi-border transition">取消</button>
+              <button onClick={onConfirm} className="px-4 py-2 bg-morandi-primary text-white font-medium rounded-xl hover:bg-morandi-primaryHover transition">確定執行</button>
+            </div>
+          </div>
+        </div>
+      );
+    };
 
-      const update = (k, v) => setProfile(p => ({ ...p, [k]: v }));
+    // --- 主程式 App 組件 ---
+    const App = () => {
+      const [currentTab, setCurrentTab] = useState('overview');
+      const [profile, setProfile] = useState(null);
+      const [nutritionPlan, setNutritionPlan] = useState(null);
+      const [appSettings, setAppSettings] = useState(DEFAULT_SETTINGS);
+      const [apiKey, setApiKey] = useState('');
       
-      const handleNext = () => {
-        if (step < 4) setStep(step + 1);
-        else handleComplete();
+      const [meals, setMeals] = useState([]);
+      const [workouts, setWorkouts] = useState([]);
+      const [weightRecords, setWeightRecords] = useState([]);
+      const [messages, setMessages] = useState([]);
+      
+      const [loading, setLoading] = useState(true);
+      const [modalState, setModalState] = useState({ isOpen: false, title: '', message: '' });
+      const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
+      const [unlockModal, setUnlockModal] = useState({ isOpen: false, password: '', error: '' });
+
+      const showAlert = (title, message) => setModalState({ isOpen: true, title, message });
+
+      const getActiveApiKey = () => {
+        if (apiKey) return apiKey;
+        if (appSettings.apiKeyStorageMode === 'session') return sessionStorage.getItem('thumbelina_session_key') || '';
+        return '';
       };
 
-      const handleComplete = async () => {
-        const finalProfile = { ...profile, createdAt: Date.now(), updatedAt: Date.now() };
-        if (finalProfile.age < 18) {
-          showAlert("健康提醒", "未滿 18 歲不建議自動生成積極熱量赤字計畫，請諮詢專業醫師。系統將預設為較保守的計畫。");
-          finalProfile.goalSpeed = 'conservative';
+      useEffect(() => {
+        const initData = async () => {
+          try {
+            const loadedProfile = await dbGet('profile', 'user_profile');
+            const loadedPlan = await dbGet('nutritionPlan', 'user_plan');
+            const loadedSettings = await dbGet('appSettings', 'settings') || DEFAULT_SETTINGS;
+            
+            if (loadedProfile) setProfile(loadedProfile);
+            if (loadedPlan) setNutritionPlan(loadedPlan);
+            setAppSettings(loadedSettings);
+            
+            setMeals((await dbGet('mealRecords')) || []);
+            setWorkouts((await dbGet('workoutRecords')) || []);
+            setWeightRecords((await dbGet('weightRecords')) || []);
+            
+            const loadedMsgs = await dbGet('messages');
+            if (loadedMsgs && loadedMsgs.length > 0) {
+              setMessages(loadedMsgs);
+            } else {
+              const defaultMsg = { id: 'welcome', role: 'assistant', content: '👋 您好！我是您的專屬營養顧問。\n今天有什麼我可以協助您的？', createdAt: new Date().toISOString(), proposedActions: [] };
+              setMessages([defaultMsg]);
+            }
+
+            if (loadedSettings.apiKeyStorageMode === 'local' && loadedSettings.plainApiKey) {
+              setApiKey(loadedSettings.plainApiKey);
+            } else if (loadedSettings.apiKeyStorageMode === 'encrypted' && loadedSettings.encryptedApiKeyData && !apiKey) {
+              setUnlockModal({ isOpen: true, password: '', error: '' });
+            } else if (loadedSettings.apiKeyStorageMode === 'session') {
+              const sessionKey = sessionStorage.getItem('thumbelina_session_key');
+              if (sessionKey) setApiKey(sessionKey);
+            }
+          } catch (e) {
+            console.error("初始化資料錯誤:", e);
+          } finally {
+            setLoading(false);
+          }
+        };
+        initData();
+      }, []);
+
+      const handleUnlock = async () => {
+        try {
+          const decrypted = await decryptApiKey(appSettings.encryptedApiKeyData, unlockModal.password);
+          setApiKey(decrypted);
+          setUnlockModal({ isOpen: false, password: '', error: '' });
+        } catch (err) {
+          setUnlockModal(prev => ({ ...prev, error: '解鎖失敗，密碼錯誤。' }));
         }
-        const plan = calculateNutrition(finalProfile);
-        await dbPut('profile', finalProfile);
-        await dbPut('nutritionPlan', plan);
-        await dbPut('appSettings', DEFAULT_SETTINGS);
-        await dbPut('weightRecords', { id: Date.now().toString(), date: new Date().toISOString().split('T')[0], weightKg: finalProfile.currentWeightKg });
-        onComplete(finalProfile, plan, DEFAULT_SETTINGS);
       };
+
+      if (loading) {
+        return (
+          <div className="min-h-screen bg-morandi-bg flex flex-col items-center justify-center p-4">
+            <div className="w-10 h-10 border-4 border-morandi-primary border-t-transparent rounded-full animate-spin mb-4"></div>
+            <p className="text-morandi-textLight font-medium tracking-wider text-sm">系統載入中...</p>
+          </div>
+        );
+      }
+
+      if (!profile || !nutritionPlan) {
+        return <OnboardingWizard onComplete={async (newProfile) => {
+          const plan = calculateNutrition(newProfile);
+          setProfile(newProfile);
+          setNutritionPlan(plan);
+          await dbPut('profile', newProfile);
+          await dbPut('nutritionPlan', { id: 'user_plan', ...plan });
+        }} />;
+      }
 
       return (
-        <div className={`min-h-screen ${COLORS.bg} flex items-center justify-center p-4`}>
-          <div className={`${COLORS.card} rounded-2xl shadow-lg max-w-lg w-full p-6 md:p-8 border border-stone-200`}>
-            <div className="flex justify-between items-center mb-6">
-              <h2 className={`text-2xl font-bold ${COLORS.primary} flex items-center gap-2`}>
-                <Icons.Utensils className="w-6 h-6" /> 拇指公主
-              </h2>
-              <span className="text-sm font-medium text-stone-400">Step {step} of 4</span>
-            </div>
+        <div className="min-h-screen bg-morandi-bg text-morandi-text flex flex-col pb-20 md:pb-0 md:pl-64">
+          <Sidebar currentTab={currentTab} setCurrentTab={setCurrentTab} />
 
+          <main className="flex-1 max-w-4xl w-full mx-auto p-4 md:p-8 animate-fadeIn">
+            {currentTab === 'overview' && <OverviewTab profile={profile} nutritionPlan={nutritionPlan} meals={meals} workouts={workouts} setWorkouts={setWorkouts} weightRecords={weightRecords} apiKey={getActiveApiKey()} appSettings={appSettings} showAlert={showAlert} />}
+            {currentTab === 'advisor' && <AdvisorTab profile={profile} setProfile={setProfile} nutritionPlan={nutritionPlan} setNutritionPlan={setNutritionPlan} meals={meals} setMeals={setMeals} workouts={workouts} messages={messages} setMessages={setMessages} apiKey={getActiveApiKey()} appSettings={appSettings} />}
+            {currentTab === 'meals' && <MealsTab meals={meals} setMeals={setMeals} nutritionPlan={nutritionPlan} />}
+            {currentTab === 'weights' && <WeightsTab weightRecords={weightRecords} setWeightRecords={setWeightRecords} profile={profile} setProfile={setProfile} setNutritionPlan={setNutritionPlan} showAlert={showAlert} />}
+            {currentTab === 'plan' && <PlanTab nutritionPlan={nutritionPlan} />}
+            {currentTab === 'profile' && <ProfileTab profile={profile} setProfile={setProfile} setNutritionPlan={setNutritionPlan} showAlert={showAlert} />}
+            {currentTab === 'settings' && <SettingsTab appSettings={appSettings} setAppSettings={setAppSettings} apiKey={apiKey} setApiKey={setApiKey} showAlert={showAlert} setConfirmState={setConfirmState} />}
+          </main>
+
+          <ModalDialog isOpen={modalState.isOpen} title={modalState.title} onClose={() => setModalState({ ...modalState, isOpen: false })}>{modalState.message}</ModalDialog>
+          <ConfirmDialog isOpen={confirmState.isOpen} title={confirmState.title} message={confirmState.message} onConfirm={confirmState.onConfirm} onCancel={() => setConfirmState({ ...confirmState, isOpen: false })} />
+
+          {unlockModal.isOpen && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-morandi-text/40 backdrop-blur-sm p-4 animate-fadeIn">
+              <div className="bg-morandi-card rounded-2xl shadow-xl max-w-sm w-full p-6 border border-morandi-border">
+                <h3 className="text-lg font-bold text-morandi-text mb-2">安全解鎖</h3>
+                <p className="text-xs text-morandi-textLight mb-4">您啟用了加密保存，請輸入密碼解鎖 API Key 以啟用顧問功能。</p>
+                <input type="password" value={unlockModal.password} onChange={e => setUnlockModal({...unlockModal, password: e.target.value})} placeholder="解鎖密碼" className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm mb-2 focus:outline-none focus:border-morandi-primary" />
+                {unlockModal.error && <p className="text-xs text-morandi-highlight mb-2">{unlockModal.error}</p>}
+                <div className="flex justify-end gap-2 mt-4">
+                  <button onClick={() => setUnlockModal({...unlockModal, isOpen: false})} className="px-4 py-2 bg-morandi-surface text-morandi-text font-medium rounded-xl text-sm hover:bg-morandi-border">跳過</button>
+                  <button onClick={handleUnlock} className="px-4 py-2 bg-morandi-primary text-white font-medium rounded-xl text-sm hover:bg-morandi-primaryHover">解鎖</button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // --- 初次導覽設定精靈 (Onboarding) ---
+    const OnboardingWizard = ({ onComplete }) => {
+      const [step, setStep] = useState(1);
+      const [formData, setFormData] = useState({
+        id: 'user_profile', age: 28, biologicalSex: 'female', heightCm: 162, currentWeightKg: 56, targetWeightKg: 50,
+        bodyFatPercent: 24, waistCm: 68, workActivityLevel: 'light', dailyActivityLevel: 'moderate',
+        workoutsPerWeek: 3, workoutTypes: ['重訓', '有氧'], workoutDurationMinutes: 45, workoutIntensity: 'medium',
+        primaryGoal: 'fat_loss', goalSpeed: 'normal', dietaryPreferences: '均衡飲食', avoidedFoods: '無', allergies: '無', healthRestrictions: '無'
+      });
+      const updateField = (field, val) => setFormData(prev => ({ ...prev, [field]: val }));
+
+      return (
+        <div className="min-h-screen bg-morandi-bg flex items-center justify-center p-4">
+          <div className="bg-morandi-card rounded-3xl shadow-sm max-w-lg w-full p-6 md:p-8 border border-morandi-border animate-fadeIn">
+            <h1 className="text-xl font-bold text-morandi-text mb-6 flex items-center gap-2">
+              <span className="w-2 h-2 bg-morandi-primary rounded-full inline-block"></span>
+              歡迎設定 ({step}/5)
+            </h1>
+            
             {step === 1 && (
-              <div className="animate-fadeIn">
-                <h3 className="text-xl font-semibold mb-4 text-stone-800">基本資料</h3>
-                <div className="text-sm text-stone-600 mb-6 bg-teal-50 p-4 rounded-xl border border-teal-100 flex flex-col gap-4 shadow-sm">
-                  <div className="flex items-start gap-2">
-                    <Icons.ShieldCheck className="w-5 h-5 flex-shrink-0 text-teal-600 mt-0.5"/>
-                    <span><strong>隱私保證：</strong>本工具為純前端架構。您的所有健康資料<strong>僅保存在目前的瀏覽器中</strong>，絕不上傳至任何雲端資料庫。</span>
-                  </div>
-                  <div className="flex items-start gap-2 border-t border-teal-200/50 pt-3">
-                    <Icons.Smartphone className="w-5 h-5 flex-shrink-0 text-teal-600 mt-0.5"/>
-                    <span><strong>iPhone 使用者強烈建議：</strong>請點擊 Safari 瀏覽器下方的「分享」圖示，並選擇<strong>「加入主畫面」</strong>以獲得全螢幕體驗。</span>
-                  </div>
+              <div className="space-y-4 text-sm">
+                <h2 className="text-base font-semibold text-morandi-text border-b border-morandi-border pb-2">基本身體數據</h2>
+                <div className="grid grid-cols-2 gap-4">
+                  <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">年齡</label><input type="number" value={formData.age} onChange={e => updateField('age', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" /></div>
+                  <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">生理性別</label><select value={formData.biologicalSex} onChange={e => updateField('biologicalSex', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl"><option value="female">女性</option><option value="male">男性</option><option value="neutral">中性估算</option></select></div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <Input label="年齡" type="number" value={profile.age === '' ? '' : profile.age} onChange={(e) => update('age', e.target.value === '' ? '' : Number(e.target.value))} />
-                  <Select label="生理性別" value={profile.biologicalSex} onChange={(e) => update('biologicalSex', e.target.value)}
-                    options={[{label: '男性', value: 'male'}, {label: '女性', value: 'female'}, {label: '不提供 (中性估算)', value: 'neutral'}]} />
-                  <Input label="身高 (cm)" type="number" value={profile.heightCm === '' ? '' : profile.heightCm} onChange={(e) => update('heightCm', e.target.value === '' ? '' : Number(e.target.value))} />
-                  <Input label="目前體重 (kg)" type="number" value={profile.currentWeightKg === '' ? '' : profile.currentWeightKg} onChange={(e) => update('currentWeightKg', e.target.value === '' ? '' : Number(e.target.value))} />
+                  <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">身高 (cm)</label><input type="number" value={formData.heightCm} onChange={e => updateField('heightCm', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" /></div>
+                  <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">目前體重 (kg)</label><input type="number" value={formData.currentWeightKg} onChange={e => updateField('currentWeightKg', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" /></div>
+                </div>
+                <div className="p-4 bg-morandi-surface rounded-xl text-xs text-morandi-textLight mt-4 leading-relaxed border border-morandi-border">
+                  <strong>隱私保證：</strong> 所有資料僅保存在本機端，絕不上傳。<br/><br/>
+                  <strong>最佳體驗：</strong> iPhone 使用者建議透過 Safari「分享」加入主畫面，以獲得全螢幕原生體驗。
                 </div>
               </div>
             )}
-
+            
             {step === 2 && (
-              <div className="animate-fadeIn">
-                <h3 className="text-xl font-semibold mb-4 text-stone-800">目標設定</h3>
-                <Input label="目標體重 (kg)" type="number" value={profile.targetWeightKg === '' ? '' : profile.targetWeightKg} onChange={(e) => update('targetWeightKg', e.target.value === '' ? '' : Number(e.target.value))} />
-                <Select label="主要目標" value={profile.primaryGoal} onChange={(e) => update('primaryGoal', e.target.value)}
-                  options={[
-                    {label: '減脂 / 減重', value: 'fat_loss'}, {label: '維持體重 / 體態重組', value: 'maintain'}, {label: '增肌 / 增重', value: 'muscle_gain'}
-                  ]} />
-                <Select label="目標執行速度" value={profile.goalSpeed} onChange={(e) => update('goalSpeed', e.target.value)}
-                  options={[{label: '保守 (較慢但輕鬆)', value: 'conservative'}, {label: '一般 (建議)', value: 'normal'}, {label: '較積極', value: 'aggressive'}]} />
+              <div className="space-y-4 text-sm">
+                <h2 className="text-base font-semibold text-morandi-text border-b border-morandi-border pb-2">目標設定</h2>
+                <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">目標體重 (kg)</label><input type="number" value={formData.targetWeightKg} onChange={e => updateField('targetWeightKg', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" /></div>
+                <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">主要目標</label><select value={formData.primaryGoal} onChange={e => updateField('primaryGoal', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl"><option value="fat_loss">減脂</option><option value="weight_loss">減重</option><option value="muscle_gain">增肌</option><option value="maintenance">維持</option></select></div>
+                <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">目標執行速度</label><select value={formData.goalSpeed} onChange={e => updateField('goalSpeed', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl"><option value="conservative">保守穩健</option><option value="normal">一般標準</option><option value="aggressive">較積極</option></select></div>
               </div>
             )}
 
             {step === 3 && (
-              <div className="animate-fadeIn">
-                <h3 className="text-xl font-semibold mb-4 text-stone-800">活動與運動</h3>
-                <Select label="工作/日常活動量" value={profile.workActivityLevel} onChange={(e) => update('workActivityLevel', e.target.value)}
-                  hint="不包含刻意運動的日常消耗"
-                  options={[
-                    {label: '久坐 (大部分時間坐著)', value: 'sedentary'}, {label: '輕度活動 (辦公室有走動)', value: 'light'}, 
-                    {label: '中度活動 (常走動、站立)', value: 'moderate'}, {label: '高度活動 (勞力工作)', value: 'high'}
-                  ]} />
+              <div className="space-y-4 text-sm">
+                <h2 className="text-base font-semibold text-morandi-text border-b border-morandi-border pb-2">活動與運動</h2>
+                <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">工作活動量</label><select value={formData.workActivityLevel} onChange={e => updateField('workActivityLevel', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl"><option value="sedentary">久坐 (大部分坐著)</option><option value="light">輕度活動 (偶有走動)</option><option value="moderate">中度活動</option><option value="high">高度活動</option></select></div>
                 <div className="grid grid-cols-2 gap-4">
-                  <Input label="每週規律運動次數" type="number" value={profile.workoutsPerWeek === '' ? '' : profile.workoutsPerWeek} onChange={(e) => update('workoutsPerWeek', e.target.value === '' ? '' : Number(e.target.value))} />
-                  <Input label="每次時間 (分鐘)" type="number" value={profile.workoutDurationMinutes === '' ? '' : profile.workoutDurationMinutes} onChange={(e) => update('workoutDurationMinutes', e.target.value === '' ? '' : Number(e.target.value))} />
+                  <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">每週運動 (次)</label><input type="number" value={formData.workoutsPerWeek} onChange={e => updateField('workoutsPerWeek', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" /></div>
+                  <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">運動時間 (分/次)</label><input type="number" value={formData.workoutDurationMinutes} onChange={e => updateField('workoutDurationMinutes', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" /></div>
                 </div>
-                <Select label="運動強度" value={profile.workoutIntensity} onChange={(e) => update('workoutIntensity', e.target.value)}
-                  options={[{label: '低 (散步、瑜珈)', value: 'low'}, {label: '中 (慢跑、一般重訓)', value: 'medium'}, {label: '高 (HIIT、高強度重訓)', value: 'high'}]} />
+                <div><label className="block text-xs font-semibold text-morandi-textLight mb-1">平均運動強度</label><select value={formData.workoutIntensity} onChange={e => updateField('workoutIntensity', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl"><option value="low">低強度 (輕鬆)</option><option value="medium">中強度 (流汗)</option><option value="high">高強度 (大汗)</option></select></div>
               </div>
             )}
 
             {step === 4 && (
-              <div className="animate-fadeIn">
-                <h3 className="text-xl font-semibold mb-4 text-stone-800">飲食偏好與健康限制</h3>
-                <Input label="飲食偏好" type="text" placeholder="例：均衡、低碳、素食" value={profile.dietaryPreferences} onChange={(e) => update('dietaryPreferences', e.target.value)} />
-                <Input label="食物過敏 / 不吃的食物" type="text" placeholder="例：花生、甲殼類、不吃牛" value={profile.allergies} onChange={(e) => update('allergies', e.target.value)} />
-                <Input label="特殊健康限制 (重要)" type="text" placeholder="例：高血壓、糖尿病" value={profile.healthRestrictions} onChange={(e) => update('healthRestrictions', e.target.value)} 
-                  hint="若有疾病請務必諮詢專業醫師，AI 僅提供一般性建議，不具醫療效力。" />
+              <div className="space-y-4 text-sm">
+                <h2 className="text-base font-semibold text-morandi-text border-b border-morandi-border pb-2">飲食偏好與限制</h2>
+                <input type="text" value={formData.dietaryPreferences} onChange={e => updateField('dietaryPreferences', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl mb-2" placeholder="飲食偏好 (如：均衡飲食)" />
+                <input type="text" value={formData.allergies} onChange={e => updateField('allergies', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl mb-2" placeholder="過敏原 (如：甲殼類)" />
+                <input type="text" value={formData.healthRestrictions} onChange={e => updateField('healthRestrictions', e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl" placeholder="特殊健康限制" />
               </div>
             )}
 
-            <div className="mt-8 flex justify-between">
-              {step > 1 ? <Button variant="secondary" onClick={() => setStep(step - 1)}>上一步</Button> : <div></div>}
-              <Button onClick={handleNext}>{step === 4 ? '產生專屬計畫' : '下一步'}</Button>
+            {step === 5 && (
+              <div className="text-center py-6">
+                <div className="w-14 h-14 bg-morandi-surface text-morandi-primary rounded-full flex items-center justify-center mx-auto mb-4 border border-morandi-border">
+                  <Icon name="check" className="w-6 h-6" />
+                </div>
+                <h2 className="text-lg font-bold text-morandi-text mb-1">設定完成</h2>
+                <p className="text-sm text-morandi-textLight">系統已為您建立專屬的科學營養基準。</p>
+              </div>
+            )}
+
+            <div className="flex justify-between mt-8 pt-4 border-t border-morandi-border">
+              {step > 1 ? <button onClick={() => setStep(step - 1)} className="px-5 py-2 bg-morandi-surface text-morandi-text font-medium rounded-xl text-sm hover:bg-morandi-border transition">上一步</button> : <div></div>}
+              {step < 5 ? <button onClick={() => setStep(step + 1)} className="px-6 py-2 bg-morandi-primary text-white font-medium rounded-xl text-sm hover:bg-morandi-primaryHover transition">下一步</button> : <button onClick={() => {
+                const numericData = {...formData};
+                ['age', 'heightCm', 'currentWeightKg', 'targetWeightKg', 'workoutsPerWeek', 'workoutDurationMinutes'].forEach(k => numericData[k] = Number(numericData[k]));
+                onComplete(numericData);
+              }} className="px-6 py-2 bg-morandi-primary text-white font-medium rounded-xl text-sm hover:bg-morandi-primaryHover transition">開始使用</button>}
             </div>
           </div>
         </div>
       );
     };
 
-    // --- Views: Dashboard ---
-    const DashboardView = ({ profile, plan, meals, exercises, addExerciseRecord, generateWeeklyReview, setView }) => {
-      const today = new Date().toISOString().split('T')[0];
-      const todayMeals = meals.filter(m => m.date === today);
-      const todayExercises = exercises.filter(e => e.date === today);
-      
-      const consumed = todayMeals.reduce((acc, meal) => ({
-        calories: acc.calories + (meal.calories || 0), protein: acc.protein + (meal.protein || 0),
-        fat: acc.fat + (meal.fat || 0), carbs: acc.carbs + (meal.carbohydrates || 0),
-      }), { calories: 0, protein: 0, fat: 0, carbs: 0 });
+    // --- 側邊 / 底部導覽列 ---
+    const Sidebar = ({ currentTab, setCurrentTab }) => {
+      const tabs = [
+        { id: 'overview', label: '總覽', icon: 'home' },
+        { id: 'advisor', label: '顧問', icon: 'bot' },
+        { id: 'meals', label: '飲食', icon: 'meal' },
+        { id: 'weights', label: '體重', icon: 'chart' },
+        { id: 'plan', label: '計畫', icon: 'target' },
+        { id: 'profile', label: '策略', icon: 'user' },
+        { id: 'settings', label: '設定', icon: 'settings' }
+      ];
+      return (
+        <>
+          <aside className="hidden md:flex flex-col w-64 bg-morandi-card border-r border-morandi-border fixed inset-y-0 left-0 z-30 p-6">
+            <div className="flex items-center gap-3 mb-10 pl-2">
+              <div className="w-8 h-8 bg-morandi-primary rounded-xl flex items-center justify-center text-white shadow-sm">
+                <Icon name="bot" className="w-4 h-4" />
+              </div>
+              <div><h1 className="font-bold text-morandi-text tracking-widest text-sm">拇指公主</h1></div>
+            </div>
+            <nav className="space-y-2 flex-1 overflow-y-auto no-scrollbar">
+              {tabs.map(t => (
+                <button key={t.id} onClick={() => setCurrentTab(t.id)} className={`w-full flex items-center gap-4 px-4 py-3 rounded-xl font-medium text-sm transition-colors ${currentTab === t.id ? 'bg-morandi-surface text-morandi-text' : 'text-morandi-textLight hover:bg-morandi-surface/50 hover:text-morandi-text'}`}>
+                  <Icon name={t.icon} className="w-5 h-5" /> {t.label}
+                </button>
+              ))}
+            </nav>
+          </aside>
+          <nav className="md:hidden fixed bottom-0 inset-x-0 bg-morandi-card border-t border-morandi-border z-40 flex justify-between px-2 py-2 safe-pb overflow-x-auto no-scrollbar">
+            {tabs.map(t => (
+              <button key={t.id} onClick={() => setCurrentTab(t.id)} className={`flex-shrink-0 flex flex-col items-center py-1 px-3 transition-colors ${currentTab === t.id ? 'text-morandi-primary' : 'text-morandi-textLight'}`}>
+                <Icon name={t.icon} className="w-5 h-5 mb-1" />
+                <span className="text-[10px] font-medium tracking-wide whitespace-nowrap">{t.label}</span>
+              </button>
+            ))}
+          </nav>
+        </>
+      );
+    };
 
-      const burnedExtra = todayExercises.reduce((acc, ex) => acc + (ex.caloriesBurned || 0), 0);
-      const dynamicTargetCalories = plan.targetCalories + burnedExtra;
+    // --- 分頁 1：今日總覽 ---
+    const OverviewTab = ({ profile, nutritionPlan, meals, workouts, setWorkouts, weightRecords, apiKey, appSettings, showAlert }) => {
+      const [showWorkoutModal, setShowWorkoutModal] = useState(false);
+      const [wType, setWType] = useState('爬坡');
+      const [wMinutes, setWMinutes] = useState(30);
+      const [wIntensity, setWIntensity] = useState('medium');
+      const [wCalories, setWCalories] = useState(0);
+      const [editingWorkoutId, setEditingWorkoutId] = useState(null);
 
-      const [exType, setExType] = useState('跑步');
-      const [exMins, setExMins] = useState('');
-      const handleAddExercise = (e) => {
-        e.preventDefault();
-        if(!exType || !exMins) return;
-        const cals = Number(exMins) * 8; 
-        addExerciseRecord({
-          id: Date.now().toString(), date: today, type: exType, durationMinutes: Number(exMins), caloriesBurned: cals, createdAt: Date.now()
-        });
-        setExMins('');
+      const todayStr = new Date().toISOString().split('T')[0];
+      const todayMeals = meals.filter(m => m.date === todayStr);
+      const todayWorkouts = workouts.filter(w => w.date === todayStr);
+
+      const consumedCalories = todayMeals.reduce((acc, m) => acc + (m.calories || 0), 0);
+      const consumedProtein = todayMeals.reduce((acc, m) => acc + (m.protein || 0), 0);
+      const consumedFat = todayMeals.reduce((acc, m) => acc + (m.fat || 0), 0);
+      const consumedCarbs = todayMeals.reduce((acc, m) => acc + (m.carbohydrates || 0), 0);
+
+      const calculateMetCalories = (type, intensity, mins, weight) => {
+        const metValues = { '爬坡': 6.0, '跑步': 8.0, '重訓': 4.0, '游泳': 6.0, '有氧': 7.0, '瑜珈': 3.0, 'low': 3.0, 'medium': 5.0, 'high': 8.0 };
+        const met = metValues[type] || metValues[intensity] || 5.0;
+        return Math.round(met * weight * (mins / 60));
+      };
+
+      useEffect(() => {
+        if (showWorkoutModal && profile?.currentWeightKg) {
+          setWCalories(calculateMetCalories(wType, wIntensity, Number(wMinutes), profile.currentWeightKg));
+        }
+      }, [wType, wIntensity, wMinutes, showWorkoutModal, profile]);
+
+      const workoutExtraCals = todayWorkouts.reduce((acc, w) => acc + w.caloriesBurned, 0);
+      const totalAllowedCalories = nutritionPlan.targetCalories + workoutExtraCals;
+      const remainingCalories = totalAllowedCalories - consumedCalories;
+
+      const handleSaveWorkout = async () => {
+        const newW = { id: editingWorkoutId || Date.now(), date: todayStr, workoutType: wType, durationMinutes: Number(wMinutes), intensity: wIntensity, caloriesBurned: Number(wCalories) };
+        const updated = editingWorkoutId ? workouts.map(w => w.id === editingWorkoutId ? newW : w) : [...workouts, newW];
+        await dbPut('workoutRecords', newW);
+        setWorkouts(updated);
+        setShowWorkoutModal(false);
+      };
+
+      const [isGeneratingReview, setIsGeneratingReview] = useState(false);
+      const handleWeeklyReview = async () => {
+        if (!apiKey) return showAlert("提示", "請先於設定輸入 API Key 以產生報告。");
+        setIsGeneratingReview(true);
+        try {
+          const last7Days = Array.from({length: 7}, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return d.toISOString().split('T')[0]; });
+          const weekMeals = meals.filter(m => last7Days.includes(m.date));
+          const weekWeights = weightRecords.filter(w => last7Days.includes(w.date));
+          const weekWorkouts = workouts.filter(w => last7Days.includes(w.date));
+          const prompt = `你是專業溫暖的營養顧問。根據使用者近 7 天紀錄撰寫 200 字回顧與建議。目標：${profile.primaryGoal}。體重紀錄：${JSON.stringify(weekWeights)}。飲食筆數：${weekMeals.length}。運動次數：${weekWorkouts.length}。要求：具體提數據、給具體行動建議、語氣溫暖，不使用 markdown 星號。`;
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${appSettings.selectedModel}:generateContent?key=${apiKey}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || 'API Error');
+          
+          let resultText = data.candidates?.[0]?.content?.parts?.[0]?.text || "無資料";
+          resultText = resultText.replace(/\*/g, ''); // 過濾殘留的 Markdown 星號
+
+          showAlert("成效回顧", resultText);
+        } catch (e) { showAlert("錯誤", e.message); } finally { setIsGeneratingReview(false); }
       };
 
       return (
-        <div className="animate-fadeIn max-w-4xl mx-auto space-y-6">
-          <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4`}>
-            <div>
-              <h2 className="text-2xl font-bold text-stone-800">今日總覽</h2>
-              <p className="text-stone-500 mt-1">目前 {profile.currentWeightKg} kg ➔ 目標 {profile.targetWeightKg} kg</p>
+        <div className="space-y-6 pb-12 animate-fadeIn">
+          <div className="bg-morandi-primary rounded-3xl p-6 text-white shadow-sm relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-10 -mt-10"></div>
+            <div className="flex justify-between items-start mb-6 relative z-10">
+              <div><p className="text-white/70 text-[10px] font-bold tracking-widest uppercase mb-1">今日總覽</p><h2 className="text-xl font-medium tracking-wide">保持平穩的節奏</h2></div>
+              <span className="bg-white/20 backdrop-blur-sm px-3 py-1 rounded-full text-xs tracking-wider">{profile.primaryGoal === 'fat_loss' ? '減脂期' : '計畫執行中'}</span>
             </div>
-            <div className="flex gap-2 w-full md:w-auto">
-              <Button onClick={() => setView('chat')} className="flex-1 shadow-sm">
-                <Icons.MessageSquare className="w-4 h-4" /> 詢問顧問
-              </Button>
-              <Button onClick={generateWeeklyReview} variant="outline" className="flex-1 shadow-sm bg-teal-50 border-teal-200">
-                <Icons.Sparkles className="w-4 h-4 text-amber-500" /> AI回顧
-              </Button>
+            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-white/20 relative z-10">
+              <div><p className="text-white/60 text-[10px] tracking-wide mb-0.5">目前</p><p className="text-lg font-semibold">{profile.currentWeightKg} <span className="text-xs font-normal opacity-70">kg</span></p></div>
+              <div><p className="text-white/60 text-[10px] tracking-wide mb-0.5">目標</p><p className="text-lg font-semibold">{profile.targetWeightKg} <span className="text-xs font-normal opacity-70">kg</span></p></div>
+              <div><p className="text-white/60 text-[10px] tracking-wide mb-0.5">運動耗能</p><p className="text-lg font-semibold">+{workoutExtraCals} <span className="text-xs font-normal opacity-70">kcal</span></p></div>
+            </div>
+          </div>
+
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border">
+            <h3 className="font-semibold text-morandi-text mb-6 text-sm tracking-wide">熱量與營養額度 <span className="text-[10px] text-morandi-textLight ml-2 font-normal">基準: {nutritionPlan.targetCalories} kcal</span></h3>
+            <div className="grid grid-cols-3 gap-3 text-center mb-6">
+              <div className="p-3 bg-morandi-surface rounded-2xl border border-morandi-border/50">
+                <p className="text-[10px] text-morandi-textLight mb-1 tracking-wider">總額度</p><p className="text-lg font-bold text-morandi-text">{totalAllowedCalories}</p>
+              </div>
+              <div className="p-3 bg-morandi-surface rounded-2xl border border-morandi-border/50">
+                <p className="text-[10px] text-morandi-textLight mb-1 tracking-wider">已攝取</p><p className="text-lg font-bold text-morandi-primary">{consumedCalories}</p>
+              </div>
+              <div className="p-3 bg-morandi-surface rounded-2xl border border-morandi-border/50">
+                <p className="text-[10px] text-morandi-textLight mb-1 tracking-wider">剩餘</p><p className={`text-lg font-bold ${remainingCalories >= 0 ? 'text-morandi-primary' : 'text-morandi-highlight'}`}>{remainingCalories}</p>
+              </div>
+            </div>
+            <div className="space-y-5 pt-5 border-t border-morandi-border/60">
+              <MacroBar label="蛋白質" current={consumedProtein} target={nutritionPlan.proteinGrams} color="bg-morandi-primary" />
+              <MacroBar label="脂肪" current={consumedFat} target={nutritionPlan.fatGrams} color="bg-morandi-highlight" />
+              <MacroBar label="碳水" current={consumedCarbs} target={nutritionPlan.carbohydrateGrams} color="bg-[#8C9C90]" />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-semibold flex items-center gap-2"><Icons.Activity className="w-5 h-5 text-teal-600"/> 營養素進度</h3>
-                {burnedExtra > 0 && <span className="text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded-full font-bold">+ {burnedExtra} kcal (運動)</span>}
+            <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border">
+              <div className="flex justify-between items-center mb-5">
+                <h3 className="font-semibold text-morandi-text text-sm tracking-wide">運動紀錄</h3>
+                <button onClick={() => { setEditingWorkoutId(null); setWType('爬坡'); setWMinutes(30); setWIntensity('medium'); setShowWorkoutModal(true); }} className="text-[10px] bg-morandi-surface text-morandi-text px-3 py-1.5 rounded-xl font-medium tracking-wide hover:bg-morandi-border transition">新增</button>
               </div>
-              <div className="text-center mb-6">
-                <div className="text-5xl font-bold text-teal-700 mb-1">{Math.max(0, dynamicTargetCalories - consumed.calories)}</div>
-                <div className="text-sm font-medium text-stone-500">今日剩餘可用熱量 (kcal)</div>
-              </div>
-              <ProgressBar label="總熱量" current={consumed.calories} max={dynamicTargetCalories} unit="kcal" colorClass="bg-teal-500" />
-              <ProgressBar label="蛋白質" current={consumed.protein} max={plan.proteinGrams} unit="g" colorClass="bg-blue-500" />
-              <ProgressBar label="脂肪" current={consumed.fat} max={plan.fatGrams} unit="g" colorClass="bg-orange-400" />
-              <ProgressBar label="碳水化合物" current={consumed.carbs} max={plan.carbohydrateGrams} unit="g" colorClass="bg-yellow-500" />
-            </div>
-
-            <div className="space-y-6">
-              <div className={`${COLORS.card} p-5 rounded-2xl shadow-sm border border-stone-200`}>
-                <h3 className="text-md font-semibold mb-3 flex items-center gap-2"><Icons.Zap className="w-4 h-4 text-orange-500"/> 額外運動紀錄</h3>
-                <form onSubmit={handleAddExercise} className="flex gap-2 mb-3">
-                   <select value={exType} onChange={e=>setExType(e.target.value)} className="p-2 text-sm border border-stone-300 rounded-lg outline-none flex-1">
-                     <option value="跑步">跑步</option><option value="重訓">重訓</option><option value="騎車">騎車</option><option value="走路">走路</option><option value="爬坡">爬坡</option>
-                   </select>
-                   <input type="number" placeholder="分鐘" value={exMins} onChange={e=>setExMins(e.target.value)} className="w-20 p-2 text-sm border border-stone-300 rounded-lg outline-none" />
-                   <Button type="submit" variant="secondary" className="px-3" disabled={!exMins}>加入</Button>
-                </form>
-                {todayExercises.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {todayExercises.map(ex => (
-                      <span key={ex.id} className="text-xs bg-stone-100 border border-stone-200 px-2 py-1 rounded-lg text-stone-600 flex items-center gap-1">
-                        <Icons.Flame className="w-3 h-3 text-orange-500"/> {ex.type} {ex.durationMinutes}m ({ex.caloriesBurned} kcal)
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className={`${COLORS.card} p-5 rounded-2xl shadow-sm border border-stone-200 flex flex-col flex-1`}>
-                <h3 className="text-md font-semibold mb-3 flex items-center gap-2"><Icons.Utensils className="w-4 h-4 text-teal-600"/> 今日飲食</h3>
-                {todayMeals.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-stone-400 py-4">
-                    <p className="text-sm">尚未記錄</p>
-                  </div>
-                ) : (
-                  <div className="space-y-2 flex-1 overflow-y-auto max-h-[150px] pr-2 no-scrollbar">
-                    {todayMeals.map(meal => (
-                      <div key={meal.id} className="p-2 bg-stone-50 rounded-lg border border-stone-100 flex justify-between items-center text-sm">
-                        <div className="truncate flex-1 font-medium text-stone-700">{meal.foodName}</div>
-                        <div className="font-semibold text-teal-700 ml-2">{meal.calories} <span className="text-xs font-normal">kcal</span></div>
+              {todayWorkouts.length === 0 ? <p className="text-xs text-morandi-textLight py-2 text-center">尚未有紀錄</p> : 
+                <div className="space-y-2">
+                  {todayWorkouts.map(w => (
+                    <div key={w.id} className="flex justify-between items-center p-3 bg-morandi-surface rounded-xl text-sm border border-morandi-border/30">
+                      <div><span className="font-medium text-morandi-text">{w.workoutType}</span><span className="text-[10px] text-morandi-textLight ml-2">{w.durationMinutes} 分鐘</span></div>
+                      <div className="flex gap-2 items-center">
+                        <span className="text-morandi-primary font-bold text-xs mr-2">+{w.caloriesBurned} kcal</span>
+                        <button onClick={() => { setEditingWorkoutId(w.id); setWType(w.workoutType); setWMinutes(w.durationMinutes); setWIntensity(w.intensity); setWCalories(w.caloriesBurned); setShowWorkoutModal(true); }} className="text-morandi-textLight hover:text-morandi-text"><Icon name="edit" className="w-3.5 h-3.5" /></button>
+                        <button onClick={async () => { await dbDelete('workoutRecords', w.id); setWorkouts(workouts.filter(x => x.id !== w.id)); }} className="text-morandi-textLight hover:text-morandi-highlight"><Icon name="trash" className="w-3.5 h-3.5" /></button>
                       </div>
-                    ))}
-                  </div>
-                )}
-                <Button onClick={() => setView('meals')} variant="ghost" className="mt-2 w-full text-xs">管理飲食</Button>
-              </div>
+                    </div>
+                  ))}
+                </div>
+              }
+            </div>
+            <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border flex flex-col justify-center items-center text-center">
+                <h3 className="font-semibold text-morandi-text mb-2 text-sm tracking-wide">AI 成效分析</h3>
+                <p className="text-xs text-morandi-textLight mb-5 leading-relaxed px-4">統整近七日健康數據，獲取專屬優化建議。</p>
+                <button onClick={handleWeeklyReview} disabled={isGeneratingReview} className="w-full py-3 bg-morandi-surface border border-morandi-border text-morandi-text font-medium text-sm tracking-wide rounded-xl hover:bg-morandi-border/80 transition">
+                  {isGeneratingReview ? '分析中...' : '生成報告'}
+                </button>
             </div>
           </div>
+
+          {showWorkoutModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-morandi-text/40 backdrop-blur-sm p-4 animate-fadeIn">
+              <div className="bg-morandi-card rounded-2xl shadow-xl w-full max-w-sm p-6 border border-morandi-border animate-slideUp">
+                <h3 className="font-bold text-morandi-text mb-5 text-base tracking-wide">{editingWorkoutId ? '編輯運動' : '新增運動'}</h3>
+                <div className="space-y-4 mb-6">
+                  <div>
+                    <label className="block text-[10px] font-medium text-morandi-textLight mb-1.5 uppercase tracking-wider">種類</label>
+                    <select value={wType} onChange={e => setWType(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none"><option value="爬坡">爬坡</option><option value="跑步">跑步</option><option value="重訓">重訓</option><option value="有氧">有氧</option><option value="游泳">游泳</option><option value="瑜珈">瑜珈</option></select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><label className="block text-[10px] font-medium text-morandi-textLight mb-1.5 uppercase tracking-wider">時間(分)</label><input type="number" value={wMinutes} onChange={e => setWMinutes(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+                    <div><label className="block text-[10px] font-medium text-morandi-textLight mb-1.5 uppercase tracking-wider">強度</label><select value={wIntensity} onChange={e => setWIntensity(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none"><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></div>
+                  </div>
+                  <div>
+                    <label className="flex justify-between block text-[10px] font-medium text-morandi-textLight mb-1.5 uppercase tracking-wider"><span>預估消耗 (kcal)</span></label>
+                    <input type="number" value={wCalories} onChange={e => setWCalories(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm font-semibold text-morandi-primary focus:outline-none" />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-3">
+                  <button onClick={() => setShowWorkoutModal(false)} className="px-4 py-2 bg-transparent text-morandi-textLight font-medium rounded-xl text-sm hover:text-morandi-text transition">取消</button>
+                  <button onClick={handleSaveWorkout} className="px-5 py-2 bg-morandi-primary text-white font-medium rounded-xl text-sm hover:bg-morandi-primaryHover transition">儲存</button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       );
     };
 
-    // --- AI Logic & Chat View ---
-    const generateSystemPrompt = (profile, plan, dynamicTarget, consumed, todayMeals, settings) => {
-      const remainingCals = dynamicTarget - consumed.calories;
-      const remainingPro = plan.proteinGrams - consumed.protein;
-      
-      const contextData = {
-        "使用者資料": {
-          "目前體重": `${profile.currentWeightKg} kg`,
-          "目標體重": `${profile.targetWeightKg} kg`,
-          "主要目標": profile.primaryGoal,
-          "每週運動次數": profile.workoutsPerWeek,
-          "飲食限制": profile.dietaryPreferences,
-          "過敏與疾病": `${profile.allergies || '無'} / ${profile.healthRestrictions || '無'}`
-        },
-        "今日可用額度": {
-          "動態總目標熱量": `${dynamicTarget} kcal (包含基礎 ${plan.targetCalories} + 運動增加)`,
-          "已攝取熱量": `${consumed.calories} kcal`,
-          "剩餘熱量": `${remainingCals} kcal`,
-          "剩餘蛋白質": `${remainingPro} g`,
-          "今日已吃食物": todayMeals.length > 0 ? todayMeals.map(m=>m.foodName) : ["尚無紀錄"]
-        }
-      };
-
-      return `
-你是一個溫暖、具備同理心且專業的 AI 營養顧問。
-在回覆時，請務必先給予親切的問候，讓對話像是朋友在關心。
-
-【資料鐵律 (絕不可違背)】
-你的回答必須絕對基於以下 JSON 數據進行運算與評估。不可假設、不可憑空捏造使用者的健康狀態。
-${JSON.stringify(contextData, null, 2)}
-
-【回答規範與 JSON 格式要求】
-1. 語氣設定：${settings.advisorTone === 'strict' ? '嚴格，明確指出偏離目標的程度' : settings.advisorTone === 'encouraging' ? '極度正向鼓勵，用關心的語氣給建議' : '溫暖、直接給結論，清楚指出如何調整'}。
-2. 絕對不可診斷疾病或建議停藥。批評只針對餐點，不可攻擊人格。
-3. 若使用者主動告知【體重變化】(例如：「我今天變 65 公斤了」)，你必須在 JSON 的 \`proposedAction\` 欄位發出更新指令，讓前端介面攔截。
-4. 【重要】：你必須回傳合法的 JSON 格式字串，不可包含 \`\`\`json 標籤。格式如下：
-{
-  "greeting": "親切、溫暖的問候語",
-  "verdict": "can_eat" | "can_eat_with_adjustment" | "not_recommended_today" | "avoid_for_safety" | "insufficient_information",
-  "headline": "簡短明確的結論標題",
-  "praise": { "applicable": boolean, "text": "具體做對的地方" },
-  "critique": { "applicable": boolean, "severity": "none"|"low"|"medium"|"high", "text": "具體需要微調或改善的點" },
-  "estimatedNutrition": { "caloriesMin": number, "caloriesMax": number, "proteinGrams": number, "fatGrams": number, "carbohydrateGrams": number, "isEstimated": true },
-  "dailyImpact": { "text": "吃下這餐後，今天剩下的熱量會變成怎樣？(白話文說明)" },
-  "adjustmentSuggestions": ["下一餐可以多吃點蔬菜", "建議把白飯換成地瓜"],
-  "safetyNotice": "若涉及疾病或過敏的安全警告 (可選)",
-  "proposedAction": { 
-    "type": "update_weight" | "none", 
-    "value": "若是更新體重，填寫數字", 
-    "message": "告訴使用者：『偵測到您的體重變化，是否需要幫您更新系統並重新計算營養計畫？』" 
-  }
-}
-`;
+    const MacroBar = ({ label, current, target, color }) => {
+      const percentage = Math.min(100, Math.round((current / target) * 100)) || 0;
+      return (
+        <div>
+          <div className="flex justify-between text-[10px] font-medium mb-1.5 tracking-wide">
+            <span className="text-morandi-textLight uppercase">{label}</span><span className="text-morandi-textLight">{current}/{target}g <strong className="text-morandi-text ml-1">{percentage}%</strong></span>
+          </div>
+          <div className="w-full h-1.5 bg-morandi-surface rounded-full overflow-hidden"><div className={`h-full ${color} transition-all duration-700`} style={{ width: `${percentage}%` }}></div></div>
+        </div>
+      );
     };
 
-    const callGeminiAPI = async (apiKey, model, systemPrompt, userMessage, history) => {
-      const cleanKey = apiKey.trim();
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
-      
-      const contents = history.map(msg => ({
-        role: msg.role === 'ai' ? 'model' : 'user', 
-        parts: [{ text: (msg.structuredResult ? JSON.stringify(msg.structuredResult) : msg.content) || ' ' }]
-      }));
-      contents.push({ role: 'user', parts: [{ text: userMessage || ' ' }] });
-
-      const payload = {
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: contents,
-        generationConfig: { temperature: 0.7, responseMimeType: "application/json" }
-      };
-
-      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(`API 錯誤: ${response.status} ${errData.error?.message || '網路連線失敗'}`);
-      }
-      const data = await response.json();
-      if (data.candidates && data.candidates[0].content.parts.length > 0) return data.candidates[0].content.parts[0].text;
-      throw new Error("模型回傳了非預期的格式");
-    };
-
-    const ChatView = ({ profile, plan, meals, exercises, settings, addMealRecord, updateProfile, showAlert, showConfirm }) => {
-      const [messages, setMessages] = useState([]);
+    // --- 分頁 2：AI 顧問聊天室 (支援多重批次解析與嚴禁星號) ---
+    const AdvisorTab = ({ profile, setProfile, nutritionPlan, setNutritionPlan, meals, setMeals, workouts, messages, setMessages, apiKey, appSettings }) => {
       const [input, setInput] = useState('');
-      const [isLoading, setIsLoading] = useState(false);
-      const [error, setError] = useState(null);
-      const [apiKey, setApiKey] = useState('');
-      
-      // Password Prompt State
-      const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
-      const [unlockPassword, setUnlockPassword] = useState('');
-      const [encryptedKeyData, setEncryptedKeyData] = useState(null);
-
+      const [loading, setLoading] = useState(false);
       const messagesEndRef = useRef(null);
 
-      const today = new Date().toISOString().split('T')[0];
-      const todayMeals = meals.filter(m => m.date === today);
-      const consumed = todayMeals.reduce((acc, meal) => ({
-        calories: acc.calories + (meal.calories || 0), protein: acc.protein + (meal.protein || 0)
-      }), { calories: 0, protein: 0 });
-      
-      const burnedExtra = exercises.filter(e=>e.date===today).reduce((acc, ex) => acc + (ex.caloriesBurned || 0), 0);
-      const dynamicTarget = plan.targetCalories + burnedExtra;
-      const remainingCals = Math.max(0, dynamicTarget - consumed.calories);
+      const [apiUsageLog, setApiUsageLog] = useState([]);
+      const isProModel = appSettings.selectedModel.includes('pro');
+      const RpmLimit = isProModel ? 2 : 15;
+      const modelDisplayName = isProModel ? 'Pro' : 'Flash';
 
-      useEffect(() => {
-        const loadKey = async () => {
-          if (settings.apiKeyStorageMode === 'session') {
-            setApiKey(sessionStorage.getItem('gemini_api_key') || '');
-          } else if (settings.apiKeyStorageMode === 'local_encrypted') {
-            const encrypted = await dbGet('appSettings', 'encryptedKey');
-            if (encrypted) {
-              setEncryptedKeyData(encrypted);
-              setShowPasswordPrompt(true); // Trigger prompt if encrypted key exists but not unlocked
-            }
-          }
-        };
-        loadKey();
-        
-        dbGet('messages', 'ALL').then(msgs => {
-          if(msgs && msgs.length > 0) setMessages(msgs.sort((a,b)=>a.createdAt - b.createdAt).slice(-20));
-          else setMessages([{ id: Date.now().toString(), role: 'ai', content: '嗨！我是你的專屬營養顧問。想知道這餐適不適合吃，或是不知道下餐吃什麼，都可以直接問我喔！', createdAt: Date.now() }]);
-        });
-      }, [settings]);
+      const updateUsageLog = useCallback(() => {
+        const storedStr = sessionStorage.getItem('thumbelina_api_usage');
+        const stored = storedStr ? JSON.parse(storedStr) : {};
+        const currentModelUsage = stored[appSettings.selectedModel] || [];
+        const validLog = currentModelUsage.filter(t => Date.now() - t < 60000);
+        setApiUsageLog(validLog);
+      }, [appSettings.selectedModel]);
+
+      useEffect(() => { const int = setInterval(updateUsageLog, 1000); return () => clearInterval(int); }, [updateUsageLog]);
+
+      const remainingQuota = Math.max(0, RpmLimit - apiUsageLog.length);
+      const nextRecoverTimeMs = apiUsageLog.length > 0 ? (apiUsageLog[0] + 60000) - Date.now() : 0;
+      const nextRecoverSeconds = Math.max(0, Math.ceil(nextRecoverTimeMs / 1000));
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const consumedCalories = meals.filter(m => m.date === todayStr).reduce((acc, m) => acc + (m.calories || 0), 0);
+      const remainingCalories = nutritionPlan.targetCalories - consumedCalories;
 
       useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-      const handleUnlock = async (e) => {
-        e.preventDefault();
-        try {
-          const decrypted = await decryptData(encryptedKeyData, unlockPassword);
-          setApiKey(decrypted);
-          setShowPasswordPrompt(false);
-          setUnlockPassword('');
-          setError(null);
-        } catch (err) {
-          setError("密碼錯誤，無法解鎖 API Key");
-        }
-      };
+      const handleSend = async (customText) => {
+        const textToSend = customText || input;
+        if (!textToSend.trim()) return;
+        if (!apiKey) return alert("請先於設定頁面配置 API Key");
+        if (remainingQuota <= 0) return;
 
-      const handleSend = async (textOverride = null) => {
-        const textToSend = textOverride || input.trim();
-        if (!textToSend || !apiKey) return;
-        const userMsg = { id: Date.now().toString(), role: 'user', content: textToSend, createdAt: Date.now() };
-        const newMessages = [...messages, userMsg];
-        setMessages(newMessages); setInput(''); setIsLoading(true); setError(null);
-        await dbPut('messages', userMsg);
+        const now = Date.now();
+        const storedStr = sessionStorage.getItem('thumbelina_api_usage');
+        const stored = storedStr ? JSON.parse(storedStr) : {};
+        stored[appSettings.selectedModel] = [...(stored[appSettings.selectedModel] || []), now];
+        sessionStorage.setItem('thumbelina_api_usage', JSON.stringify(stored));
+        updateUsageLog();
+
+        const userMsg = { id: Date.now(), role: 'user', content: textToSend, createdAt: new Date().toISOString(), proposedActions: [] };
+        const updatedMsgs = [...messages, userMsg];
+        setMessages(updatedMsgs);
+        if (!customText) setInput('');
+        setLoading(true);
 
         try {
-          const prompt = generateSystemPrompt(profile, plan, dynamicTarget, consumed, todayMeals, settings);
-          const historyContext = messages.slice(-8); // Pass messages directly, let callGeminiAPI handle formatting
+          const toneMap = {
+            encouraging: '溫暖鼓勵，多給予正向回饋與支持',
+            direct: '直接明瞭，客觀精確地點出問題並給予解答',
+            strict: '嚴格要求，清楚指出偏離目標的行為與嚴重性'
+          };
+          const currentTone = toneMap[appSettings.advisorTone] || toneMap.encouraging;
+
+          const systemPrompt = `你是專業的 AI 營養顧問「拇指公主」。
+          【資料鐵律】基於以下 JSON 數據運算：${JSON.stringify({profile, targetCals: nutritionPlan.targetCalories, remainingCalories})}
           
-          const responseText = await callGeminiAPI(apiKey, settings.selectedModel, prompt, textToSend, historyContext);
-          
-          let structuredResult;
-          try { structuredResult = JSON.parse(responseText); } catch (e) {
-            structuredResult = { verdict: 'insufficient_information', headline: "處理您的請求時發生錯誤", adjustmentSuggestions: [responseText] };
-          }
-          const aiMsg = { id: (Date.now() + 1).toString(), role: 'ai', content: '', structuredResult, createdAt: Date.now(), actionApplied: false };
-          setMessages([...newMessages, aiMsg]);
-          await dbPut('messages', aiMsg);
-        } catch (err) { setError(err.message); } finally { setIsLoading(false); }
-      };
+          【回覆格式規範 - 必絕對遵守】：
+          1. 語氣設定：必須採用「${currentTone}」的語氣。
+          2. 視覺呈現：務必在回覆中豐富地使用 Emoji 表情符號來增加親切感與重點提示。
+          3. 結構排版：務必使用「條列式」呈現評估與建議。
+          4. 嚴禁星號：【絕對禁止】使用任何 Markdown 星號（* 或 **），請直接輸出純文字加 Emoji。
 
-      const handleKeyDown = (e) => {
-        if (e.key === 'Enter') {
-          if (e.shiftKey) {
-            // Shift + Enter: Allow default behavior (new line in textarea)
-            return; 
-          } else {
-            // Enter only: Prevent default new line and send message
-            e.preventDefault();
-            handleSend();
-          }
-        }
-      };
+          【新增飲食記錄功能】若使用者一次輸入多個餐點（例如：早餐吃A、午餐吃B、晚餐吃C），請務必針對『每一餐』分別評估，並在回覆的最下方『為每一餐單獨輸出一行』標籤：
+          [ACTION:ADD_MEAL|食物名稱|總熱量數字|蛋白質數字|脂肪數字|碳水數字]
+          例如：
+          [ACTION:ADD_MEAL|早餐 酪梨吐司|350|10|15|40]
+          [ACTION:ADD_MEAL|午餐 雞腿便當|750|35|25|90]
+          （注意：欄位之間用 | 分隔，數值必須為整數）。若未提具體份量，請依據「台灣國民健康署」常規份量計算並於對話中說明。`;
 
-      const quickPrompts = ["這餐熱量多少？", "我晚上還能吃什麼？", "今天蛋白質夠嗎？", "幫我平衡一下今天的營養"];
+          const history = updatedMsgs.slice(-10).map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content || ' ' }] }));
 
-      const handleAgenticAction = (msgId, action) => {
-        if (action.type === 'update_weight') {
-          showConfirm('更新體重', `是否將體重更新為 ${action.value} kg 並重新計算您的營養計畫？`, async () => {
-             await updateProfile({ currentWeightKg: Number(action.value) });
-             showAlert('成功', '體重與營養計畫已更新完成！');
-             const updatedMsgs = messages.map(m => m.id === msgId ? {...m, actionApplied: true} : m);
-             setMessages(updatedMsgs);
-             await dbPut('messages', updatedMsgs.find(m => m.id === msgId));
+          const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${appSettings.selectedModel}:generateContent?key=${apiKey}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: history, systemInstruction: { parts: [{ text: systemPrompt }] } })
           });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error?.message || 'API 呼叫失敗');
+
+          let aiText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          let proposedActions = [];
+
+          // 攔截：體重更新
+          if (textToSend.includes('公斤') && (textToSend.includes('變') || textToSend.includes('量') || textToSend.includes('現在'))) {
+             const usrWeightMatch = textToSend.match(/(\d+(\.\d+)?)公斤/);
+             if (usrWeightMatch) proposedActions.push({ type: 'update_weight', payload: Number(usrWeightMatch[1]) });
+          }
+          
+          // 攔截：多餐解析 (使用 matchAll 獲取所有符合的餐點)
+          const mealRegex = /\[ACTION:ADD_MEAL\|([^|]+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)\]/g;
+          const mealMatches = [...aiText.matchAll(mealRegex)];
+          
+          if (mealMatches.length > 0) {
+              mealMatches.forEach(match => {
+                  proposedActions.push({
+                      type: 'add_meal',
+                      payload: { foodName: match[1].trim(), calories: parseInt(match[2]), protein: parseInt(match[3]), fat: parseInt(match[4]), carbs: parseInt(match[5]) }
+                  });
+                  aiText = aiText.replace(match[0], ''); // 移除該行醜陋的標籤
+              });
+          }
+
+          // 強制過濾所有殘留的 Markdown 星號
+          aiText = aiText.replace(/\*/g, '').trim();
+
+          const modelMsg = { id: Date.now()+1, role: 'assistant', content: aiText, proposedActions, createdAt: new Date().toISOString() };
+          setMessages([...updatedMsgs, modelMsg]);
+          await dbPut('messages', modelMsg);
+        } catch (err) {
+          setMessages([...updatedMsgs, { id: Date.now()+1, role: 'assistant', content: `連線發生狀況：${err.message}`, createdAt: new Date().toISOString(), proposedActions: [] }]);
+        } finally { setLoading(false); }
+      };
+
+      const handleAgentAction = async (action) => {
+        if (action.type === 'update_weight') {
+          const updatedProfile = { ...profile, currentWeightKg: action.payload, updatedAt: new Date().toISOString() };
+          const newPlan = calculateNutrition(updatedProfile);
+          setProfile(updatedProfile);
+          setNutritionPlan(newPlan);
+          await dbPut('profile', updatedProfile);
+          await dbPut('nutritionPlan', { id: 'user_plan', ...newPlan });
+          alert(`體重已更新為 ${action.payload} kg，計畫重算完成。`);
+        } else if (action.type === 'add_meal') {
+          const newMeal = { id: Date.now() + Math.floor(Math.random() * 1000), date: todayStr, mealType: 'snack', foodName: action.payload.foodName, calories: action.payload.calories, protein: action.payload.protein, fat: action.payload.fat, carbohydrates: action.payload.carbs };
+          setMeals(prev => [...prev, newMeal]);
+          await dbPut('mealRecords', newMeal);
+          alert(`已將「${action.payload.foodName}」加入今日紀錄！`);
         }
       };
-
-      const renderStructuredAI = (msg) => {
-        if (!msg.structuredResult) return <p>{msg.content}</p>;
-        const res = msg.structuredResult;
-        
-        const verdictColors = {
-          can_eat: 'bg-green-50 text-green-800 border-green-200', can_eat_with_adjustment: 'bg-yellow-50 text-yellow-800 border-yellow-200',
-          not_recommended_today: 'bg-orange-50 text-orange-800 border-orange-200', avoid_for_safety: 'bg-red-50 text-red-800 border-red-200',
-          insufficient_information: 'bg-stone-50 text-stone-800 border-stone-200'
-        };
-        const vColor = verdictColors[res.verdict] || verdictColors.insufficient_information;
-
-        return (
-          <div className="space-y-3 text-sm">
-            {res.greeting && <div className="text-stone-700 mb-1">{res.greeting}</div>}
-            
-            {res.proposedAction && res.proposedAction.type !== 'none' && !msg.actionApplied && (
-               <div className="bg-teal-50 border border-teal-200 p-3 rounded-lg flex flex-col gap-2">
-                 <div className="flex items-start gap-2 text-teal-800 font-medium">
-                   <Icons.Sparkles className="w-5 h-5 flex-shrink-0 mt-0.5 text-teal-600"/>
-                   <p>{res.proposedAction.message}</p>
-                 </div>
-                 <Button onClick={() => handleAgenticAction(msg.id, res.proposedAction)} className="w-full text-xs py-2 shadow-sm">
-                   ✅ 同意並一鍵更新資料
-                 </Button>
-               </div>
-            )}
-
-            <div className={`p-3 rounded-lg border ${vColor} font-semibold`}>{res.headline || '分析結果'}</div>
-            
-            {res.safetyNotice && (
-              <div className="flex gap-2 items-start text-red-700 bg-red-50 p-2 rounded-lg border border-red-100">
-                <Icons.AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                <p>{res.safetyNotice}</p>
-              </div>
-            )}
-            {res.praise?.applicable && (
-              <div className="flex gap-2 items-start text-teal-700">
-                <Icons.CheckCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <p>{res.praise.text}</p>
-              </div>
-            )}
-            {res.critique?.applicable && (
-              <div className="flex gap-2 items-start text-orange-700">
-                <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <p>{res.critique.text}</p>
-              </div>
-            )}
-            {res.estimatedNutrition && (
-              <div className="bg-stone-100 p-3 rounded-lg border border-stone-200 grid grid-cols-2 gap-2 text-xs">
-                <div>🔥 預估熱量: {res.estimatedNutrition.caloriesMin}~{res.estimatedNutrition.caloriesMax} kcal</div>
-                <div>🥩 蛋白質: {res.estimatedNutrition.proteinGrams}g</div>
-                <div>🥑 脂肪: {res.estimatedNutrition.fatGrams}g</div>
-                <div>🍚 碳水: {res.estimatedNutrition.carbohydrateGrams}g</div>
-              </div>
-            )}
-            {res.dailyImpact && <p className="text-stone-600 font-medium bg-stone-50 p-2 rounded-lg">💡 影響：{res.dailyImpact.text}</p>}
-            {res.adjustmentSuggestions && res.adjustmentSuggestions.length > 0 && (
-              <div className="pt-2">
-                <div className="font-semibold text-stone-700 mb-1">📝 接下來可以這樣做：</div>
-                <ul className="list-disc pl-5 text-stone-600 space-y-1">
-                  {res.adjustmentSuggestions.map((s, i) => <li key={i}>{s}</li>)}
-                </ul>
-              </div>
-            )}
-            {res.estimatedNutrition && res.verdict !== 'avoid_for_safety' && (
-               <Button variant="outline" className="w-full text-xs py-2 mt-3" 
-                  onClick={() => {
-                    addMealRecord({
-                      id: Date.now().toString(), date: today, mealType: 'AI建議', foodName: res.headline, portionDescription: '依 AI 估算',
-                      calories: res.estimatedNutrition.caloriesMax || 0, protein: res.estimatedNutrition.proteinGrams || 0,
-                      fat: res.estimatedNutrition.fatGrams || 0, carbohydrates: res.estimatedNutrition.carbohydrateGrams || 0, isEstimated: true, createdAt: Date.now()
-                    });
-                    showAlert('成功', '已加入今日紀錄！');
-                  }}>
-                 將此估算加入今日飲食紀錄
-               </Button>
-            )}
-          </div>
-        );
-      };
-
-      if (showPasswordPrompt) {
-        return (
-          <div className="flex flex-col h-[calc(100vh-100px)] max-w-md mx-auto items-center justify-center p-4 animate-fadeIn">
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-200 w-full text-center">
-              <Icons.Key className="w-12 h-12 text-teal-600 mx-auto mb-4" />
-              <h3 className="text-xl font-bold text-stone-800 mb-2">解鎖 API Key</h3>
-              <p className="text-sm text-stone-500 mb-6">您已設定「本機加密保存」，請輸入密碼以解鎖金鑰進行對話。</p>
-              <form onSubmit={handleUnlock}>
-                <Input type="password" placeholder="請輸入解鎖密碼" value={unlockPassword} onChange={e => setUnlockPassword(e.target.value)} />
-                {error && <p className="text-red-500 text-sm mb-4">{error}</p>}
-                <Button type="submit" className="w-full">解鎖並開始對話</Button>
-              </form>
-            </div>
-          </div>
-        )
-      }
 
       return (
-        <div className="flex flex-col h-[calc(100vh-100px)] max-w-4xl mx-auto bg-white rounded-2xl shadow-sm overflow-hidden border border-stone-200">
-          <div className="bg-stone-100 p-3 text-xs md:text-sm text-stone-600 border-b border-stone-200 flex flex-wrap gap-2 items-center">
-            <span>🎯 目標 {profile.targetWeightKg}kg</span> <span>|</span>
-            <span>可用 {dynamicTarget} kcal</span> <span>|</span>
-            <span className="font-semibold text-teal-700">今日剩餘: {remainingCals} kcal</span>
-            <div className="flex-1"></div>
-            <button onClick={() => showConfirm('確認清除', '確定清除所有對話紀錄？', async () => { 
-                await new Promise(r => { initDB().then(db => { db.transaction('messages', 'readwrite').objectStore('messages').clear().onsuccess=r; }) });
-                setMessages([]);
-            })} className="text-stone-400 hover:text-orange-600"><Icons.Trash2 className="w-4 h-4"/></button>
+        <div className="flex flex-col h-[85vh] bg-morandi-card rounded-3xl shadow-sm border border-morandi-border overflow-hidden animate-fadeIn relative">
+          <div className="bg-morandi-surface/50 px-5 py-3 flex justify-between items-center text-xs text-morandi-textLight border-b border-morandi-border flex-wrap gap-2">
+            <span className="font-medium tracking-wide">目前 {profile.currentWeightKg}kg / 剩 {remainingCalories} kcal</span>
+            <div className="flex items-center gap-1.5 font-medium tracking-wide">
+               <Icon name="bolt" className="w-3.5 h-3.5 text-morandi-primary" />
+               <span className="text-morandi-text">{modelDisplayName}</span>
+               <span className="mx-1 opacity-50">|</span>
+               {remainingQuota > 0 ? <span>額度 {remainingQuota}</span> : <span>冷卻 {nextRecoverSeconds}s</span>}
+            </div>
           </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-stone-50">
-            {messages.map(msg => (
-              <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-slideUp`}>
-                <div className={`max-w-[85%] rounded-2xl p-4 ${msg.role === 'user' ? `${COLORS.primaryBg} text-white rounded-br-none` : 'bg-white border border-stone-200 text-stone-800 rounded-bl-none shadow-sm'}`}>
-                  {msg.role === 'user' ? (
-                     <p className="whitespace-pre-wrap">{msg.content}</p>
-                  ) : renderStructuredAI(msg)}
+          <div className="flex-1 overflow-y-auto p-5 space-y-6">
+            {messages.map((m, idx) => {
+              // 支援舊版單筆資料，與新版多筆陣列
+              const actions = m.proposedActions || (m.proposedAction ? [m.proposedAction] : []);
+              return (
+                <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  <div className={`max-w-[85%] rounded-2xl p-4 text-sm leading-relaxed whitespace-pre-wrap tracking-wide ${m.role === 'user' ? 'bg-morandi-primary text-white rounded-br-sm' : 'bg-morandi-surface text-morandi-text rounded-bl-sm border border-morandi-border/50'}`}>
+                    {m.content}
+                    
+                    {actions.length > 0 && (
+                      <div className="mt-4 pt-3 border-t border-morandi-border/30 space-y-2">
+                        {actions.map((act, i) => {
+                          if (act.type === 'update_weight') {
+                            return <button key={i} onClick={() => handleAgentAction(act)} className="bg-white/20 hover:bg-white/30 text-white text-xs px-4 py-2 rounded-xl w-full transition font-medium tracking-wide border border-white/20">同意更新體重 ({act.payload}kg)</button>;
+                          }
+                          if (act.type === 'add_meal') {
+                            return <button key={i} onClick={() => handleAgentAction(act)} className="bg-morandi-card hover:bg-white text-morandi-primary text-xs px-4 py-2.5 rounded-xl w-full transition font-semibold tracking-wide shadow-sm border border-morandi-border text-left">
+                              ➕ 加入紀錄：{act.payload.foodName} ({act.payload.calories} kcal)
+                            </button>;
+                          }
+                          return null;
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-            {isLoading && (
-              <div className="flex justify-start">
-                <div className="bg-white border border-stone-200 p-4 rounded-2xl rounded-bl-none flex gap-2 items-center">
-                  <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce"></div>
-                  <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
-                  <div className="w-2 h-2 bg-teal-400 rounded-full animate-bounce" style={{animationDelay: '0.4s'}}></div>
-                </div>
-              </div>
-            )}
+              );
+            })}
+            {loading && <div className="text-sm text-morandi-textLight p-4 tracking-wide flex items-center gap-2"><div className="w-1.5 h-1.5 bg-morandi-textLight rounded-full animate-ping"></div>分析中...</div>}
             <div ref={messagesEndRef} />
           </div>
+          <div className="p-3 bg-morandi-card border-t border-morandi-border flex items-center gap-3">
+            <textarea rows="1" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }} placeholder="輸入您的餐點或問題..." className="flex-1 p-3.5 bg-morandi-surface border border-transparent rounded-xl resize-none max-h-24 outline-none focus:border-morandi-primary text-sm transition" />
+            <button onClick={() => handleSend()} disabled={loading || remainingQuota === 0} className={`px-5 py-3.5 text-white rounded-xl text-sm font-medium tracking-wide transition-colors ${loading || remainingQuota === 0 ? 'bg-morandi-border text-morandi-textLight cursor-not-allowed' : 'bg-morandi-primary hover:bg-morandi-primaryHover shadow-sm'}`}>發送</button>
+          </div>
+        </div>
+      );
+    };
 
-          <div className="p-4 bg-white border-t border-stone-200 flex flex-col gap-3">
-            {apiKey && messages.length <= 2 && (
-               <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                 {quickPrompts.map(p => (
-                   <button key={p} onClick={()=>handleSend(p)} className="whitespace-nowrap bg-stone-100 hover:bg-stone-200 text-stone-600 px-3 py-1.5 rounded-full text-xs font-medium transition-colors">
-                     {p}
-                   </button>
-                 ))}
-               </div>
-            )}
-            {!apiKey && <div className="text-sm text-orange-700">⚠️ 請先至「設定」頁面輸入 API Key。</div>}
-            {error && <div className="text-sm text-red-600">{error}</div>}
-            <div className="flex gap-2 items-end">
-              <textarea
-                value={input} onChange={e => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={apiKey ? "輸入你想吃的食物...(Shift+Enter 換行)" : "無法連線至 AI"}
-                disabled={!apiKey || isLoading}
-                rows={Math.min(4, input.split('\n').length)}
-                className="flex-1 p-3 text-base border border-stone-300 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-stone-50 resize-none"
-              />
-              <Button onClick={()=>handleSend()} disabled={!apiKey || isLoading || !input.trim()} className="mb-[2px]">送出</Button>
+    // --- 分頁 3：飲食紀錄 ---
+    const MealsTab = ({ meals, setMeals }) => {
+      const [mealType, setMealType] = useState('lunch');
+      const [foodName, setFoodName] = useState('');
+      const [calories, setCalories] = useState('');
+      const [protein, setProtein] = useState('');
+      const [fat, setFat] = useState('');
+      const [carbs, setCarbs] = useState('');
+      const [editingId, setEditingId] = useState(null);
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const todayMeals = meals.filter(m => m.date === todayStr);
+
+      const handleSaveMeal = async () => {
+        if (!foodName.trim() || !calories) return;
+        const newMeal = { id: editingId || Date.now(), date: todayStr, mealType, foodName, calories: Number(calories), protein: Number(protein||0), fat: Number(fat||0), carbohydrates: Number(carbs||0) };
+        const updated = editingId ? meals.map(m => m.id === editingId ? newMeal : m) : [newMeal, ...meals];
+        setMeals(updated);
+        await dbPut('mealRecords', newMeal);
+        setFoodName(''); setCalories(''); setProtein(''); setFat(''); setCarbs(''); setEditingId(null);
+      };
+
+      const quickFoods = [{ name: '茶葉蛋', cals: 75, p: 7, f: 5, c: 1 }, { name: '無糖豆漿', cals: 160, p: 14, f: 8, c: 8 }, { name: '美式咖啡', cals: 15, p: 1, f: 0, c: 2 }];
+
+      return (
+        <div className="space-y-6 pb-12 animate-fadeIn">
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border">
+            <h3 className="font-semibold text-sm tracking-wide mb-5">{editingId ? '編輯紀錄' : '手動新增飲食'}</h3>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">餐別</label><select value={mealType} onChange={e => setMealType(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none"><option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option><option value="snack">點心</option></select></div>
+                <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">名稱</label><input type="text" value={foodName} onChange={e => setFoodName(e.target.value)} placeholder="如：便當" className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+              </div>
+              <div className="grid grid-cols-4 gap-3">
+                <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">熱量</label><input type="number" value={calories} onChange={e => setCalories(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+                <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">蛋白質</label><input type="number" value={protein} onChange={e => setProtein(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+                <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">脂肪</label><input type="number" value={fat} onChange={e => setFat(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+                <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">碳水</label><input type="number" value={carbs} onChange={e => setCarbs(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+              </div>
+              <div>
+                <div className="flex gap-2 mt-2">
+                  {quickFoods.map((q, idx) => (
+                    <button key={idx} onClick={() => { setFoodName(q.name); setCalories(q.cals); setProtein(q.p); setFat(q.f); setCarbs(q.c); }} className="px-3 py-1.5 bg-morandi-surface border border-morandi-border text-morandi-textLight text-xs rounded-lg hover:text-morandi-text transition">{q.name}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="pt-2">
+                 <button onClick={handleSaveMeal} className="w-full py-3.5 bg-morandi-primary text-white font-medium tracking-wide rounded-xl text-sm hover:bg-morandi-primaryHover transition">{editingId ? '更新紀錄' : '儲存紀錄'}</button>
+              </div>
+            </div>
+          </div>
+          
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border">
+            <h3 className="font-semibold text-sm tracking-wide mb-5">今日清單</h3>
+            <div className="space-y-3">
+              {todayMeals.length === 0 && <p className="text-xs text-morandi-textLight text-center py-4">暫無資料</p>}
+              {todayMeals.map(m => (
+                <div key={m.id} className="flex justify-between items-center p-4 bg-morandi-surface rounded-2xl border border-morandi-border/50 text-sm">
+                  <div>
+                    <h4 className="font-semibold text-morandi-text tracking-wide mb-1">{m.foodName}</h4>
+                    <p className="text-[10px] text-morandi-textLight uppercase tracking-wider">P:{m.protein} F:{m.fat} C:{m.carbs||m.carbohydrates}</p>
+                  </div>
+                  <div className="flex gap-3 items-center">
+                    <span className="font-bold text-morandi-primary tracking-wide mr-2">{m.calories} kcal</span>
+                    <button onClick={() => { setEditingId(m.id); setMealType(m.mealType); setFoodName(m.foodName); setCalories(m.calories); setProtein(m.protein); setFat(m.fat); setCarbs(m.carbohydrates); }} className="text-morandi-textLight hover:text-morandi-text"><Icon name="edit" className="w-4 h-4" /></button>
+                    <button onClick={async () => { await dbDelete('mealRecords', m.id); setMeals(meals.filter(x => x.id !== m.id)); }} className="text-morandi-textLight hover:text-morandi-highlight"><Icon name="trash" className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       );
     };
 
-    // --- Views: Meals ---
-    const MealView = ({ meals, addMealRecord, deleteMealRecord, updateMealRecord }) => {
-      const [foodName, setFoodName] = useState(''); const [calories, setCalories] = useState('');
-      const [protein, setProtein] = useState(''); const [fat, setFat] = useState(''); const [carbs, setCarbs] = useState('');
-      const [editingId, setEditingId] = useState(null);
+    // --- 分頁 4：體重與計畫 ---
+    const WeightsTab = ({ weightRecords, setWeightRecords, profile, setProfile, setNutritionPlan, showAlert }) => {
+      const [w, setW] = useState(profile.currentWeightKg);
       
-      const today = new Date().toISOString().split('T')[0];
-      const sortedMeals = [...meals].sort((a,b) => b.createdAt - a.createdAt);
-
-      const frequentFoods = useMemo(() => {
-        const counts = {};
-        meals.forEach(m => {
-          if(!counts[m.foodName]) counts[m.foodName] = { count: 0, ...m };
-          counts[m.foodName].count++;
-        });
-        return Object.values(counts).sort((a,b)=>b.count - a.count).slice(0, 5);
-      }, [meals]);
-
-      const handleQuickAdd = (food) => {
-        setFoodName(food.foodName); setCalories(food.calories);
-        setProtein(food.protein || ''); setFat(food.fat || ''); setCarbs(food.carbohydrates || '');
-        setEditingId(null);
-      };
-
-      const handleEdit = (meal) => {
-        setFoodName(meal.foodName); setCalories(meal.calories);
-        setProtein(meal.protein || ''); setFat(meal.fat || ''); setCarbs(meal.carbohydrates || '');
-        setEditingId(meal.id);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      };
-
-      const handleCancelEdit = () => {
-        setFoodName(''); setCalories(''); setProtein(''); setFat(''); setCarbs('');
-        setEditingId(null);
-      };
-
-      const handleSave = async (e) => {
-        e.preventDefault();
-        if(!foodName || !calories) return;
+      const handleSaveWeightRecord = async () => {
+        const todayStr = new Date().toISOString().split('T')[0];
+        const rec = { date: todayStr, weightKg: Number(w) };
+        await dbPut('weightRecords', rec);
+        setWeightRecords([...weightRecords.filter(x => x.date !== rec.date), rec]);
         
-        if (editingId) {
-          const updatedMeal = {
-            ...meals.find(m => m.id === editingId),
-            foodName,
-            calories: Number(calories),
-            protein: Number(protein || 0),
-            fat: Number(fat || 0),
-            carbohydrates: Number(carbs || 0),
-          };
-          await updateMealRecord(updatedMeal);
-          setEditingId(null);
-        } else {
-          const newMeal = {
-            id: Date.now().toString(), date: today, mealType: '自訂', foodName, portionDescription: '1份',
-            calories: Number(calories), protein: Number(protein || 0), fat: Number(fat || 0), carbohydrates: Number(carbs || 0),
-            isEstimated: false, createdAt: Date.now()
-          };
-          await addMealRecord(newMeal);
-        }
-        setFoodName(''); setCalories(''); setProtein(''); setFat(''); setCarbs('');
+        const updatedProfile = { ...profile, currentWeightKg: Number(w), updatedAt: new Date().toISOString() };
+        const newPlan = calculateNutrition(updatedProfile);
+        await dbPut('profile', updatedProfile);
+        await dbPut('nutritionPlan', { id: 'user_plan', ...newPlan });
+        setProfile(updatedProfile);
+        setNutritionPlan(newPlan);
+
+        showAlert("已儲存", "體重紀錄已更新，並已自動同步您的營養計算基準！");
       };
 
       return (
-        <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="md:col-span-1">
-            <form onSubmit={handleSave} className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 sticky top-6`}>
-               <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                 {editingId ? <Icons.Edit2 className="w-5 h-5"/> : <Icons.Plus className="w-5 h-5"/>} 
-                 {editingId ? '編輯紀錄' : '新增紀錄'}
-               </h3>
-               
-               {frequentFoods.length > 0 && (
-                 <div className="mb-4">
-                   <label className={`block text-xs font-medium text-stone-500 mb-2`}>⭐ 常吃食物快速帶入</label>
-                   <div className="flex flex-wrap gap-2">
-                     {frequentFoods.map((f, i) => (
-                       <button key={i} type="button" onClick={()=>handleQuickAdd(f)} className="text-xs bg-amber-50 text-amber-700 border border-amber-200 px-2 py-1 rounded-md hover:bg-amber-100 transition-colors">
-                         {f.foodName}
-                       </button>
-                     ))}
-                   </div>
-                 </div>
-               )}
-
-               <Input label="食物名稱" value={foodName} onChange={(e)=>setFoodName(e.target.value)} placeholder="例：雞胸肉便當" />
-               <Input label="熱量 (kcal)" type="number" value={calories} onChange={(e)=>setCalories(e.target.value)} />
-               <div className="grid grid-cols-3 gap-2">
-                 <Input label="蛋白質" type="number" value={protein} onChange={(e)=>setProtein(e.target.value)} placeholder="g" />
-                 <Input label="脂肪" type="number" value={fat} onChange={(e)=>setFat(e.target.value)} placeholder="g" />
-                 <Input label="碳水" type="number" value={carbs} onChange={(e)=>setCarbs(e.target.value)} placeholder="g" />
-               </div>
-               <div className="flex gap-2 mt-2">
-                 <Button type="submit" className="flex-1" disabled={!foodName || !calories}>
-                   {editingId ? '更新紀錄' : '儲存紀錄'}
-                 </Button>
-                 {editingId && (
-                   <Button type="button" variant="secondary" onClick={handleCancelEdit}>取消</Button>
-                 )}
-               </div>
-            </form>
-          </div>
-          <div className="md:col-span-2 space-y-4">
-            <h2 className="text-xl font-bold text-stone-800 px-2">歷史紀錄</h2>
-            {sortedMeals.length === 0 ? (
-               <p className="text-stone-500 p-4">目前尚無飲食紀錄。</p>
-            ) : (
-              sortedMeals.map((m) => (
-                <div key={m.id} className={`${COLORS.card} p-4 rounded-xl border border-stone-200 flex justify-between items-center shadow-sm`}>
-                  <div>
-                    <div className="text-xs text-stone-400 mb-1">{m.date}</div>
-                    <div className="font-semibold text-stone-800">{m.foodName}</div>
-                    <div className="text-sm text-stone-500 mt-1">
-                      P: {m.protein}g | F: {m.fat}g | C: {m.carbohydrates}g {m.isEstimated && <span className="text-orange-500 text-xs ml-2">(AI估算)</span>}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <div className="font-bold text-teal-700 text-lg">{m.calories} <span className="text-xs font-normal text-stone-500">kcal</span></div>
-                    <div className="flex gap-1">
-                      <button onClick={() => handleEdit(m)} className="p-2 text-stone-300 hover:text-teal-600 transition-colors"><Icons.Edit2 className="w-5 h-5"/></button>
-                      <button onClick={() => deleteMealRecord(m.id)} className="p-2 text-stone-300 hover:text-red-500 transition-colors"><Icons.Trash2 className="w-5 h-5"/></button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
+        <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border space-y-6 animate-fadeIn">
+          <h3 className="font-semibold text-sm tracking-wide">體重登錄</h3>
+          <div className="flex gap-3"><input type="number" step="0.1" value={w} onChange={e=>setW(e.target.value)} className="flex-1 p-3 bg-morandi-surface border border-morandi-border rounded-xl focus:outline-none" /><button onClick={handleSaveWeightRecord} className="px-6 bg-morandi-primary hover:bg-morandi-primaryHover text-white rounded-xl text-sm font-medium tracking-wide transition">儲存</button></div>
+          <div className="mt-8">
+            <h3 className="font-semibold text-sm tracking-wide mb-4 border-t border-morandi-border pt-6">近期走勢</h3>
+            {weightRecords.slice().reverse().map((r,i) => <div key={i} className="flex justify-between p-3 border-b border-morandi-border/50 text-sm"><span className="text-morandi-textLight">{r.date}</span><span className="font-bold text-morandi-text">{r.weightKg} kg</span></div>)}
           </div>
         </div>
-      )
-    }
+      );
+    };
+    
+    // --- 分頁 5：計畫指標 ---
+    const PlanTab = ({ nutritionPlan }) => (
+      <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border animate-fadeIn space-y-4">
+        <h3 className="font-semibold text-sm tracking-wide mb-4 border-b border-morandi-border pb-3">運算基準與指標</h3>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+           <div className="p-4 bg-morandi-surface rounded-2xl"><p className="text-[10px] text-morandi-textLight uppercase tracking-wider mb-1">基礎代謝 BMR</p><p className="font-semibold text-lg">{nutritionPlan.bmr} kcal</p></div>
+           <div className="p-4 bg-morandi-surface rounded-2xl"><p className="text-[10px] text-morandi-textLight uppercase tracking-wider mb-1">日常消耗 TDEE</p><p className="font-semibold text-lg">{nutritionPlan.tdee} kcal</p></div>
+        </div>
+        <div className="p-5 bg-morandi-primary text-white rounded-2xl mt-4 relative overflow-hidden">
+           <p className="text-[10px] text-white/70 uppercase tracking-wider mb-1 relative z-10">每日攝取目標</p>
+           <p className="font-bold text-3xl relative z-10">{nutritionPlan.targetCalories} <span className="text-sm font-medium">kcal</span></p>
+           <Icon name="target" className="absolute -right-4 -bottom-4 w-24 h-24 text-white/10" />
+        </div>
+      </div>
+    );
 
-    // --- Views: Settings ---
-    const SettingsView = ({ settings, setSettings, profile, updateProfile, refreshApp, showAlert, showConfirm }) => {
-      const [tempKey, setTempKey] = useState(''); const [showKey, setShowKey] = useState(false);
-      const [unlockPassword, setUnlockPassword] = useState(''); const [models, setModels] = useState(settings.availableModels || []);
-      const [message, setMessage] = useState({ type: '', text: '' });
-      const [isLoadingModels, setIsLoadingModels] = useState(false);
-      const [localWeight, setLocalWeight] = useState(profile.currentWeightKg?.toString() || '');
-      const [localTarget, setLocalTarget] = useState(profile.targetWeightKg?.toString() || '');
-      const [localGoal, setLocalGoal] = useState(profile.primaryGoal || 'fat_loss');
-      const [localSpeed, setLocalSpeed] = useState(profile.goalSpeed || 'normal');
-      const [localWork, setLocalWork] = useState(profile.workActivityLevel || 'light');
-      const [localWorkouts, setLocalWorkouts] = useState(profile.workoutsPerWeek?.toString() || '3');
+    // --- 分頁 6：個人資料與策略 ---
+    const ProfileTab = ({ profile, setProfile, setNutritionPlan, showAlert }) => {
+      const [form, setForm] = useState(profile);
+
+      const handleSave = async () => {
+        const updated = { ...form, updatedAt: new Date().toISOString() };
+        const newPlan = calculateNutrition(updated);
+        await dbPut('profile', updated);
+        await dbPut('nutritionPlan', { id: 'user_plan', ...newPlan });
+        setProfile(updated);
+        setNutritionPlan(newPlan);
+        showAlert('更新成功', '目標策略已儲存，營養計畫已重新計算。');
+      };
+
+      return (
+        <div className="space-y-6 pb-12 animate-fadeIn">
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border space-y-5">
+            <h3 className="font-semibold text-sm tracking-wide border-b border-morandi-border pb-3">策略與目標設定</h3>
+            <p className="text-xs text-morandi-textLight leading-relaxed mb-4">修改下列數值將會重新計算您的 TDEE 與每日熱量目標。</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">目前計算基準體重 (kg)</label><input type="number" step="0.1" value={form.currentWeightKg} onChange={e => setForm({...form, currentWeightKg: Number(e.target.value)})} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+              <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">最終目標體重 (kg)</label><input type="number" step="0.1" value={form.targetWeightKg} onChange={e => setForm({...form, targetWeightKg: Number(e.target.value)})} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">主要目標</label>
+              <select value={form.primaryGoal} onChange={e => setForm({...form, primaryGoal: e.target.value})} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none">
+                <option value="fat_loss">減脂</option><option value="weight_loss">減重</option><option value="muscle_gain">增肌</option><option value="maintenance">維持體重</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">每週運動預估 (次)</label><input type="number" value={form.workoutsPerWeek} onChange={e => setForm({...form, workoutsPerWeek: Number(e.target.value)})} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+              <div><label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">每次運動長度 (分)</label><input type="number" value={form.workoutDurationMinutes} onChange={e => setForm({...form, workoutDurationMinutes: Number(e.target.value)})} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" /></div>
+            </div>
+            <div className="pt-2">
+              <button onClick={handleSave} className="w-full py-3.5 bg-morandi-primary text-white rounded-xl text-sm font-medium tracking-wide hover:bg-morandi-primaryHover transition">套用設定並重新計算</button>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // --- 分頁 7：系統設定 (含 API 教學與模型/語氣選擇) ---
+    const SettingsTab = ({ appSettings, setAppSettings, apiKey, setApiKey, showAlert, setConfirmState }) => {
+      const [tempKey, setTempKey] = useState(apiKey);
+      const [storageMode, setStorageMode] = useState(appSettings.apiKeyStorageMode || 'none');
+      const [password, setPassword] = useState('');
       const fileInputRef = useRef(null);
 
-      useEffect(() => {
-        if (settings.apiKeyStorageMode === 'session') setTempKey(sessionStorage.getItem('gemini_api_key') || '');
-      }, [settings]);
-
-      const saveSettings = async (newSettings) => {
-        await dbPut('appSettings', newSettings); setSettings(newSettings);
-      };
-
-      const fetchModels = async () => {
-        let keyToUse = tempKey ? tempKey.trim() : '';
-        if (!keyToUse && settings.apiKeyStorageMode === 'session') keyToUse = (sessionStorage.getItem('gemini_api_key') || '').trim();
-        if (!keyToUse) {
-          showAlert('錯誤', '請先在上方輸入並設定 API Key 才能取得模型清單'); return;
-        }
-        setIsLoadingModels(true);
+      const handleSaveKey = async () => {
         try {
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${keyToUse}`);
-          if (!res.ok) throw new Error("API Key 無效或網路攔截");
-          const data = await res.json();
-          const validModels = data.models.filter(m => m.supportedGenerationMethods.includes('generateContent')).map(m => m.name.replace('models/', ''));
-          setModels(validModels);
-          saveSettings({ ...settings, availableModels: validModels, modelListUpdatedAt: Date.now() });
-          showAlert('成功', '模型清單更新成功');
-        } catch (e) {
-          showAlert('連線失敗', '無法取得清單。可能是 API Key 錯誤或瀏覽器擴充功能攔截連線。');
-        } finally { setIsLoadingModels(false); }
-      };
-
-      const handleSaveApiKey = async (mode) => {
-        try {
-          if (mode === 'none') {
-            sessionStorage.removeItem('gemini_api_key'); await dbDelete('appSettings', 'encryptedKey');
-            setMessage({ type: 'success', text: '已清除 API Key。' });
-          } else if (mode === 'session') {
-            if (!tempKey) throw new Error("請輸入 API Key");
-            sessionStorage.setItem('gemini_api_key', tempKey.trim());
-            setMessage({ type: 'success', text: 'API Key 已儲存於工作階段。' });
-          } else if (mode === 'local_encrypted') {
-            if (!tempKey || !unlockPassword) throw new Error("請輸入 API Key 與解鎖密碼");
-            const encrypted = await encryptData(tempKey.trim(), unlockPassword);
-            await dbPut('appSettings', encrypted, 'encryptedKey');
-            setMessage({ type: 'success', text: 'API Key 已加密並保存於本機。' });
+          const cleanKey = tempKey.trim();
+          setApiKey(cleanKey);
+          let newSettings = { ...appSettings, apiKeyStorageMode: storageMode, encryptedApiKeyData: null, plainApiKey: null };
+          sessionStorage.removeItem('thumbelina_session_key');
+          if (storageMode === 'session') sessionStorage.setItem('thumbelina_session_key', cleanKey);
+          else if (storageMode === 'local') newSettings.plainApiKey = cleanKey;
+          else if (storageMode === 'encrypted') {
+            if (!password || password.length < 4) return showAlert('提示', '請輸入至少 4 碼解鎖密碼');
+            newSettings.encryptedApiKeyData = await encryptApiKey(cleanKey, password);
           }
-          saveSettings({ ...settings, apiKeyStorageMode: mode });
-        } catch (e) { setMessage({ type: 'error', text: e.message }); }
+          await dbPut('appSettings', { id: 'settings', ...newSettings });
+          setAppSettings(newSettings);
+          showAlert('成功', 'API Key 與安全儲存設定已更新');
+        } catch (e) { showAlert('錯誤', '設定保存失敗'); }
       };
 
-      const exportData = async () => {
-        const p = await dbGet('profile', 'ALL'); const plan = await dbGet('nutritionPlan', 'ALL');
-        const meals = await dbGet('mealRecords', 'ALL'); const weight = await dbGet('weightRecords', 'ALL');
-        const ex = await dbGet('exerciseRecords', 'ALL');
-        const dump = { profile: p[0], plan: plan[0], meals, weight, exercises: ex, exportDate: new Date().toISOString() };
-        const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob); const a = document.createElement('a');
-        a.href = url; a.download = `ainutrition_backup_${new Date().getTime()}.json`;
-        a.click(); URL.revokeObjectURL(url);
+      const handleUpdateModels = async () => {
+        if (!tempKey) return showAlert('提示', '請先在上方輸入您的 API Key');
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${tempKey.trim()}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error('API Request 失敗');
+          const validModels = data.models?.filter(m => m.supportedGenerationMethods?.includes('generateContent')).map(m => ({ id: m.name.replace('models/', ''), name: m.displayName || m.name })) || [];
+          if (validModels.length > 0) {
+            const updated = { ...appSettings, availableModels: validModels };
+            setAppSettings(updated); dbPut('appSettings', { id: 'settings', ...updated });
+            showAlert('完成', `取得最新清單，共 ${validModels.length} 個支援模型。`);
+          }
+        } catch (e) { showAlert('更新失敗', e.message); }
       };
 
-      const importData = async (e) => {
-        const file = e.target.files?.[0]; if (!file) return;
+      const handleExportData = async () => {
+        const dbData = {}; const stores = ['profile', 'nutritionPlan', 'weightRecords', 'mealRecords', 'workoutRecords', 'conversations', 'messages', 'appSettings'];
+        for (const s of stores) dbData[s] = await dbGet(s);
+        if (dbData.appSettings?.[0]) { dbData.appSettings[0].encryptedApiKeyData = null; dbData.appSettings[0].plainApiKey = null; }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(dbData)], { type: 'application/json' })); a.download = `Thumbelina_Backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
+      };
+
+      const handleImportData = (e) => {
+        const file = e.target.files[0]; if (!file) return;
         const reader = new FileReader();
-        reader.onload = async (event) => {
+        reader.onload = async (ev) => {
           try {
-            const data = JSON.parse(event.target?.result);
-            if(!data.profile || !data.plan) throw new Error("檔案格式錯誤");
-            showConfirm('確認匯入', '匯入將覆蓋現有資料（API Key除外），確定繼續？', async () => {
-               await dbPut('profile', data.profile); await dbPut('nutritionPlan', data.plan);
-               if(data.meals) for(const m of data.meals) await dbPut('mealRecords', m);
-               if(data.weight) for(const w of data.weight) await dbPut('weightRecords', w);
-               if(data.exercises) for(const x of data.exercises) await dbPut('exerciseRecords', x);
-               showAlert('成功', '資料匯入成功，請重新整理頁面。');
-               setTimeout(() => window.location.reload(), 1500);
-            });
-          } catch (err) { setMessage({ type: 'error', text: "匯入失敗: " + err.message }); }
+            const data = JSON.parse(ev.target.result); if (!data.profile) throw new Error();
+            setConfirmState({ isOpen: true, title: "還原資料", message: "即將覆蓋目前裝置上所有紀錄，確定嗎？", onConfirm: async () => { await dbClearAll(); for (const s of Object.keys(data)) for (const r of data[s]) await dbPut(s, r); window.location.reload(); }});
+          } catch (err) { showAlert("錯誤", "備份檔格式無效"); }
         };
         reader.readAsText(file);
       };
 
       return (
-        <div className="max-w-3xl mx-auto space-y-6 pb-20">
-          <h2 className="text-2xl font-bold text-stone-800 flex items-center gap-2">
-            <Icons.Settings className="w-6 h-6" /> 系統設定
-          </h2>
-          {message.text && (
-            <div className={`p-4 rounded-xl font-medium ${message.type === 'error' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
-              {message.text}
+        <div className="space-y-6 pb-12 animate-fadeIn">
+          
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border space-y-5">
+            <h3 className="font-semibold text-sm tracking-wide">API 金鑰安全管理</h3>
+            
+            <div className="p-4 bg-morandi-surface border border-morandi-border rounded-xl text-morandi-text text-xs leading-relaxed">
+              <p className="font-bold tracking-wide mb-1.5">如何獲取免費的 API Key：</p>
+              <ol className="list-decimal list-inside space-y-1 text-morandi-textLight">
+                <li>請先前往 <a href="https://aistudio.google.com/app/apikey" target="_blank" className="text-morandi-primary font-bold hover:underline">Google AI Studio 官網</a>。</li>
+                <li>登入 Google 帳號後，點擊畫面的「Get API key」按鈕。</li>
+                <li>建立專案並將產生的金鑰複製，貼入下方欄位中即可。</li>
+              </ol>
             </div>
-          )}
 
-          <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-            <h3 className="text-lg font-semibold mb-4">目標與策略設定</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-2">
-              <Input label="目前體重 (kg)" type="number" value={localWeight} onChange={(e)=>setLocalWeight(e.target.value)} />
-              <Input label="目標體重 (kg)" type="number" value={localTarget} onChange={(e)=>setLocalTarget(e.target.value)} />
-              <Select label="主要目標" value={localGoal} onChange={(e)=>setLocalGoal(e.target.value)}
-                  options={[{label: '減脂 / 減重', value: 'fat_loss'}, {label: '維持 / 體態重組', value: 'maintain'}, {label: '增肌 / 增重', value: 'muscle_gain'}]} />
-              <Select label="目標執行速度" value={localSpeed} onChange={(e)=>setLocalSpeed(e.target.value)}
-                  options={[{label: '保守', value: 'conservative'}, {label: '一般', value: 'normal'}, {label: '較積極', value: 'aggressive'}]} />
-              <Select label="日常活動量" value={localWork} onChange={(e)=>setLocalWork(e.target.value)}
-                  options={[{label: '久坐', value: 'sedentary'}, {label: '輕度', value: 'light'}, {label: '中度', value: 'moderate'}, {label: '高度', value: 'high'}]} />
-              <Input label="每週運動次數 (基礎目標)" type="number" value={localWorkouts} onChange={(e)=>setLocalWorkouts(e.target.value)} />
-            </div>
-            <Button onClick={() => {
-              updateProfile({
-                currentWeightKg: localWeight === '' ? profile.currentWeightKg : Number(localWeight),
-                targetWeightKg: localTarget === '' ? profile.targetWeightKg : Number(localTarget),
-                primaryGoal: localGoal, goalSpeed: localSpeed, workActivityLevel: localWork,
-                workoutsPerWeek: localWorkouts === '' ? profile.workoutsPerWeek : Number(localWorkouts)
-              });
-              showAlert('成功', '目標與策略已更新，並已重新計算您的營養計畫。');
-            }} className="w-full md:w-auto">套用策略並重新計算</Button>
+            <input type="password" value={tempKey} onChange={e => setTempKey(e.target.value)} placeholder="請輸入您的 API Key" className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" />
+            
+            <select value={storageMode} onChange={e => setStorageMode(e.target.value)} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none">
+              <option value="none">不保存 (僅留存於本次記憶體)</option>
+              <option value="session">短期加入 (分頁關閉即自動清除)</option>
+              <option value="local">本機永久 (適合私人手機，免解鎖)</option>
+              <option value="encrypted">加密保存 (高防護，需自訂解鎖密碼)</option>
+            </select>
+            
+            {storageMode === 'encrypted' && <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="請設定一組解鎖密碼 (重開 App 時需輸入)" className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none" />}
+            
+            <button onClick={handleSaveKey} className="w-full py-3.5 bg-morandi-primary text-white rounded-xl text-sm font-medium tracking-wide hover:bg-morandi-primaryHover transition">套用 API 安全設定</button>
           </div>
 
-          <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-            <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Icons.Settings className="w-5 h-5 text-teal-600"/> AI 模型與語氣</h3>
-            <div className="flex flex-col md:flex-row gap-4 items-end mb-4">
-              <div className="flex-1 w-full">
-                <Select label="選擇 Gemini 模型" value={settings.selectedModel} onChange={e => saveSettings({...settings, selectedModel: e.target.value})}
-                  options={models.length > 0 ? models.map(m => ({label: m, value: m})) : [{label: 'gemini-1.5-flash', value: 'gemini-1.5-flash'}, {label: 'gemini-1.5-pro', value: 'gemini-1.5-pro'}]} />
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border space-y-5">
+            <h3 className="font-semibold text-sm tracking-wide border-b border-morandi-border pb-3">AI 顧問風格與模型</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-morandi-textLight mb-1.5">顧問回覆語氣</label>
+                <select value={appSettings.advisorTone || 'encouraging'} onChange={e => { const u = { ...appSettings, advisorTone: e.target.value }; setAppSettings(u); dbPut('appSettings', { id: 'settings', ...u }); }} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none">
+                  <option value="encouraging">溫暖鼓勵型 (多給予正向回饋)</option>
+                  <option value="direct">直接明瞭型 (客觀點出問題)</option>
+                  <option value="strict">嚴格監督型 (明確指出偏離行為)</option>
+                </select>
               </div>
-              <Button variant="outline" onClick={fetchModels} disabled={isLoadingModels} className="mb-4 whitespace-nowrap">
-                <Icons.RefreshCw className={`w-4 h-4 ${isLoadingModels ? 'animate-spin' : ''}`} /> 更新清單
-              </Button>
-            </div>
-            <Select label="顧問語氣" value={settings.advisorTone} onChange={e => saveSettings({...settings, advisorTone: e.target.value})}
-              options={[{label: '極度正向鼓勵', value: 'encouraging'}, {label: '溫暖且直接 (建議)', value: 'direct'}, {label: '嚴格指出問題', value: 'strict'}]} />
-          </div>
-
-          <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200`}>
-            <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><Icons.ShieldCheck className="w-5 h-5 text-teal-600"/> API Key 安全設定</h3>
-            <div className="text-sm text-stone-600 mb-4 bg-teal-50 p-4 rounded-xl border border-teal-100">
-              <h4 className="font-bold text-teal-800 mb-2">如何取得 API Key？</h4>
-              <ul className="list-disc pl-5 space-y-1">
-                 <li>前往 <a href="https://aistudio.google.com/" target="_blank" className="text-teal-600 underline">Google AI Studio</a> 並登入 Google 帳號。</li>
-                 <li>點擊左側的「Get API key」。</li>
-                 <li>點擊「Create API key」並複製產生的金鑰貼在下方即可。</li>
-              </ul>
-            </div>
-            <div className="relative mb-4">
-              <Input label="Google Gemini API Key" type={showKey ? "text" : "password"} value={tempKey} onChange={(e) => setTempKey(e.target.value)} placeholder="AIzaSy..." />
-              <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-3 top-[34px] text-stone-400">
-                {showKey ? <Icons.EyeOff className="w-5 h-5"/> : <Icons.Eye className="w-5 h-5"/>}
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="border border-stone-200 p-4 rounded-xl flex flex-col">
-                <h4 className="font-medium mb-2">不保存</h4>
-                <Button variant="outline" className="w-full mt-auto" onClick={() => handleSaveApiKey('none')}>清除紀錄</Button>
-              </div>
-              <div className="border border-stone-200 p-4 rounded-xl flex flex-col bg-teal-50">
-                <h4 className="font-medium mb-2">工作階段保存</h4>
-                <Button className="w-full mt-auto" onClick={() => handleSaveApiKey('session')}>存入 Session</Button>
-              </div>
-              <div className="border border-stone-200 p-4 rounded-xl">
-                <h4 className="font-medium mb-2">本機加密保存</h4>
-                <Input type="password" placeholder="自訂解鎖密碼" value={unlockPassword} onChange={(e)=>setUnlockPassword(e.target.value)} />
-                <Button variant="secondary" className="w-full mt-1" onClick={() => handleSaveApiKey('local_encrypted')}>加密並保存</Button>
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <label className="block text-[10px] uppercase tracking-wider text-morandi-textLight">偏好模型</label>
+                  <button onClick={handleUpdateModels} className="text-[10px] text-morandi-primary uppercase tracking-wider font-semibold bg-morandi-surface border border-morandi-border px-2 py-1 rounded-md hover:bg-morandi-border transition">重整清單</button>
+                </div>
+                <select value={appSettings.selectedModel} onChange={e => { const u = { ...appSettings, selectedModel: e.target.value }; setAppSettings(u); dbPut('appSettings', { id: 'settings', ...u }); }} className="w-full p-3 bg-morandi-surface border border-morandi-border rounded-xl text-sm focus:outline-none">
+                  {appSettings.availableModels.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
               </div>
             </div>
           </div>
 
-          <div className={`${COLORS.card} p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col gap-4`}>
-             <h3 className="text-lg font-semibold flex items-center gap-2"><Icons.Save className="w-5 h-5 text-teal-600"/> 資料備份與還原</h3>
-             <div className="flex gap-4">
-                <Button onClick={exportData}><Icons.Download className="w-4 h-4"/> 匯出資料 (JSON)</Button>
-                <Button variant="secondary" onClick={() => fileInputRef.current?.click()}><Icons.Upload className="w-4 h-4"/> 匯入資料</Button>
-                <input type="file" ref={fileInputRef} onChange={importData} accept=".json" className="hidden" />
-             </div>
-             <Button variant="danger" className="w-full md:w-auto self-start mt-4" onClick={() => {
-                showConfirm('嚴重警告', '這將徹底刪除本機所有資料且無法復原，確定繼續？', async () => {
-                   await dbDeleteAll(); window.location.reload();
-                });
-             }}><Icons.Trash2 className="w-4 h-4"/> 刪除所有資料</Button>
+          <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border space-y-5">
+             <h3 className="font-semibold text-sm tracking-wide">資料管理</h3>
+             <div className="flex gap-3">
+              <button onClick={handleExportData} className="flex-1 py-3 bg-morandi-surface text-morandi-text font-medium text-sm rounded-xl border border-morandi-border hover:bg-morandi-border transition">匯出 (JSON)</button>
+              <button onClick={() => fileInputRef.current.click()} className="flex-1 py-3 bg-morandi-surface text-morandi-text font-medium text-sm rounded-xl border border-morandi-border hover:bg-morandi-border transition">匯入還原</button>
+              <input type="file" ref={fileInputRef} onChange={handleImportData} accept="application/json" className="hidden" />
+            </div>
+            <button onClick={() => setConfirmState({ isOpen: true, title: "重置警告", message: "將清除本機內所有資料且無法還原，確定執行？", onConfirm: async () => { await dbClearAll(); window.location.reload(); }})} className="w-full py-3 bg-[#EAE3E0] text-morandi-highlight font-medium text-sm rounded-xl hover:bg-[#E0D5D1] transition">徹底清除資料</button>
           </div>
         </div>
       );
     };
-
-    // --- Main App Component ---
-    function App() {
-      const [isLoaded, setIsLoaded] = useState(false);
-      const [profile, setProfile] = useState(null);
-      const [plan, setPlan] = useState(null);
-      const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-      const [meals, setMeals] = useState([]);
-      const [exercises, setExercises] = useState([]);
-      const [currentView, setCurrentView] = useState('onboarding'); 
-
-      const [dialog, setDialog] = useState({ isOpen: false, type: 'alert', title: '', message: '', onConfirm: null, isHTML: false });
-      const closeDialog = () => setDialog({ ...dialog, isOpen: false });
-      const showAlert = useCallback((title, message, isHTML=false) => setDialog({ isOpen: true, type: 'alert', title, message, onConfirm: null, isHTML }), []);
-      const showConfirm = useCallback((title, message, onConfirm) => setDialog({ isOpen: true, type: 'confirm', title, message, onConfirm, isHTML: false }), []);
-
-      const loadData = useCallback(async () => {
-        try {
-          const p = await dbGet('profile', 'ALL'); const pl = await dbGet('nutritionPlan', 'ALL');
-          const s = await dbGet('appSettings', 'ALL'); const m = await dbGet('mealRecords', 'ALL');
-          const ex = await dbGet('exerciseRecords', 'ALL');
-          if (p.length > 0) {
-            setProfile(p[0]); setPlan(pl[0]); setSettings(s[0] || DEFAULT_SETTINGS);
-            setMeals(m || []); setExercises(ex || []); setCurrentView('dashboard');
-          }
-        } catch (e) { console.error("Failed to load DB", e); } 
-        finally { setIsLoaded(true); }
-      }, []);
-
-      useEffect(() => { loadData(); }, [loadData]);
-
-      const handleOnboardingComplete = (p, pl, s) => {
-        setProfile(p); setPlan(pl); setSettings(s); setCurrentView('dashboard');
-      };
-
-      const updateProfile = async (updates) => {
-        if (!profile) return;
-        const newProfile = { ...profile, ...updates, updatedAt: Date.now() };
-        const newPlan = calculateNutrition(newProfile);
-        await dbPut('profile', newProfile); await dbPut('nutritionPlan', newPlan);
-        setProfile(newProfile); setPlan(newPlan);
-      };
-
-      const addMealRecord = async (meal) => {
-        await dbPut('mealRecords', meal); setMeals([...meals, meal]);
-      };
-      const deleteMealRecord = async (id) => {
-        await dbDelete('mealRecords', id); setMeals(meals.filter(m => m.id !== id));
-      };
-      const updateMealRecord = async (updatedMeal) => {
-        await dbPut('mealRecords', updatedMeal);
-        setMeals(meals.map(m => m.id === updatedMeal.id ? updatedMeal : m));
-      };
-      const addExerciseRecord = async (ex) => {
-        await dbPut('exerciseRecords', ex); setExercises([...exercises, ex]);
-      };
-
-      const generateWeeklyReview = async () => {
-        showAlert("產生中", "正在分析您本週的數據，請稍候...");
-        try {
-          let apiKey = '';
-          if (settings.apiKeyStorageMode === 'session') apiKey = sessionStorage.getItem('gemini_api_key');
-          else if (settings.apiKeyStorageMode === 'local_encrypted') {
-             // In a real app we'd need to decrypt here if it wasn't kept in memory, 
-             // but for this flow we assume they've unlocked it in chat already or we ask them to go to settings.
-             showAlert("提示", "若使用加密保存，請先至聊天室解鎖 API Key 再執行此功能。");
-             return;
-          }
-          if(!apiKey) throw new Error("請先在設定中輸入 API Key，並選擇「工作階段保存」");
-
-          const prompt = `你是一個溫暖、專業的營養教練。請根據以下使用者這週的紀錄，寫一份激勵人心的每週成效回顧。
-          【基本資料】目前 ${profile.currentWeightKg}kg，目標 ${profile.targetWeightKg}kg。
-          【本週表現摘要】這週記了 ${meals.length} 筆飲食，${exercises.length} 筆額外運動。
-          請以 JSON 格式回傳，格式如下：
-          {
-            "greeting": "溫馨的開頭問候",
-            "headline": "這週的總結標題",
-            "summary": "整體表現的一段話 (溫暖鼓勵)",
-            "highlights": ["優點1", "優點2"],
-            "nextWeekGoal": "給下週的一個具體小建議"
-          }`;
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${settings.selectedModel}:generateContent?key=${apiKey.trim()}`;
-          const response = await fetch(url, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: "請產生本週報告" }] }], systemInstruction: { parts: [{ text: prompt }] }, generationConfig: { responseMimeType: "application/json" } })
-          });
-          if (!response.ok) throw new Error("API 呼叫失敗");
-          const data = await response.json();
-          const res = JSON.parse(data.candidates[0].content.parts[0].text);
-          
-          const htmlContent = `
-            <div class="text-stone-800 space-y-4">
-              <div class="text-teal-700 font-bold text-lg border-b pb-2">${res.greeting}</div>
-              <h3 class="font-bold text-xl">${res.headline}</h3>
-              <p class="text-stone-600">${res.summary}</p>
-              <div class="bg-teal-50 p-3 rounded-lg border border-teal-100">
-                <strong class="text-teal-800">✨ 本週亮點：</strong>
-                <ul class="list-disc pl-5 mt-1 text-teal-700">${res.highlights.map(h => `<li>${h}</li>`).join('')}</ul>
-              </div>
-              <div class="bg-amber-50 p-3 rounded-lg border border-amber-100">
-                <strong class="text-amber-800">🎯 下週小目標：</strong>
-                <p class="mt-1 text-amber-700">${res.nextWeekGoal}</p>
-              </div>
-            </div>
-          `;
-          showAlert("📊 本週成效回顧", htmlContent, true);
-        } catch (e) {
-          showAlert("報告產生失敗", e.message);
-        }
-      };
-
-      if (!isLoaded) return <div className="min-h-screen flex items-center justify-center bg-stone-50"><div className="animate-spin w-8 h-8 border-4 border-teal-500 border-t-transparent rounded-full"></div></div>;
-
-      const NavButton = ({ id, icon: Icon, label }) => (
-        <button onClick={() => setCurrentView(id)} className={`flex flex-col items-center p-3 w-full md:w-auto md:flex-row md:px-4 md:py-2 rounded-xl transition-colors ${currentView === id ? `${COLORS.primaryBg} text-white shadow-md` : 'text-stone-500 hover:bg-stone-200'}`}>
-          <Icon className="w-5 h-5 md:mr-2 mb-1 md:mb-0" /> <span className="text-xs md:text-sm font-medium">{label}</span>
-        </button>
-      );
-
-      return (
-        <div className={`min-h-screen ${COLORS.bg} text-stone-800 font-sans selection:bg-teal-200 pb-20 md:pb-0`}>
-          {dialog.isOpen && (
-            <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-               <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl animate-fadeIn max-h-[90vh] overflow-y-auto">
-                  <h3 className="text-lg font-bold mb-3 text-stone-800">{dialog.title}</h3>
-                  {dialog.isHTML ? (
-                    <div className="mb-6" dangerouslySetInnerHTML={{ __html: dialog.message }} />
-                  ) : (
-                    <p className="text-stone-600 mb-6 whitespace-pre-wrap">{dialog.message}</p>
-                  )}
-                  <div className="flex justify-end gap-3">
-                     {dialog.type === 'confirm' && <button onClick={closeDialog} className="px-4 py-2 text-stone-500 font-medium hover:bg-stone-100 rounded-lg transition-colors">取消</button>}
-                     <button onClick={() => { if(dialog.onConfirm) dialog.onConfirm(); closeDialog(); }} className="px-4 py-2 bg-teal-600 font-medium text-white rounded-lg hover:bg-teal-700 transition-colors">確定</button>
-                  </div>
-               </div>
-            </div>
-          )}
-
-          {currentView === 'onboarding' ? (
-            <OnboardingView onComplete={handleOnboardingComplete} showAlert={showAlert} />
-          ) : (
-            <>
-              <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200 md:sticky md:top-0 md:border-b md:mb-8 z-40 shadow-sm md:shadow-none safe-pb">
-                <div className="max-w-6xl mx-auto px-4">
-                  <div className="flex justify-between md:justify-start md:gap-2">
-                    <div className="hidden md:flex items-center mr-8 font-bold text-teal-700 text-lg">
-                      <Icons.Utensils className="w-6 h-6 mr-2" /> 拇指公主
-                    </div>
-                    <NavButton id="dashboard" icon={Icons.Activity} label="總覽" />
-                    <NavButton id="chat" icon={Icons.MessageSquare} label="AI 顧問" />
-                    <NavButton id="meals" icon={Icons.Utensils} label="飲食紀錄" />
-                    <NavButton id="settings" icon={Icons.Settings} label="設定" />
-                  </div>
-                </div>
-              </nav>
-
-              <main className="p-4 max-w-6xl mx-auto mt-4 md:mt-0 safe-pb">
-                {currentView === 'dashboard' && profile && plan && <DashboardView profile={profile} plan={plan} meals={meals} exercises={exercises} addExerciseRecord={addExerciseRecord} generateWeeklyReview={generateWeeklyReview} setView={setCurrentView} />}
-                {currentView === 'chat' && profile && plan && <ChatView profile={profile} plan={plan} meals={meals} exercises={exercises} settings={settings} addMealRecord={addMealRecord} updateProfile={updateProfile} showAlert={showAlert} showConfirm={showConfirm} />}
-                {currentView === 'meals' && <MealView meals={meals} addMealRecord={addMealRecord} deleteMealRecord={deleteMealRecord} updateMealRecord={updateMealRecord} />}
-                {currentView === 'settings' && profile && <SettingsView settings={settings} setSettings={setSettings} profile={profile} updateProfile={updateProfile} refreshApp={loadData} showAlert={showAlert} showConfirm={showConfirm} />}
-              </main>
-            </>
-          )}
-        </div>
-      );
-    }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
     root.render(<App />);
