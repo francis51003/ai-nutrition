@@ -694,7 +694,7 @@
       );
     };
 
-    // --- 分頁 2：AI 顧問聊天室 (支援多重批次解析與嚴禁星號) ---
+    // --- 分頁 2：AI 顧問聊天室 (升級相對體重計算與多重動作攔截) ---
     const AdvisorTab = ({ profile, setProfile, nutritionPlan, setNutritionPlan, meals, setMeals, workouts, messages, setMessages, apiKey, appSettings }) => {
       const [input, setInput] = useState('');
       const [loading, setLoading] = useState(false);
@@ -752,21 +752,23 @@
           };
           const currentTone = toneMap[appSettings.advisorTone] || toneMap.encouraging;
 
-          const systemPrompt = `你是專業的 AI 營養顧問「拇指公主」。
+          // 賦予 AI 算數學與相對數值判斷的能力
+          const systemPrompt = `你是專業且風格簡約的 AI 營養顧問「拇指公主」。
           【資料鐵律】基於以下 JSON 數據運算：${JSON.stringify({profile, targetCals: nutritionPlan.targetCalories, remainingCalories})}
           
           【回覆格式規範 - 必絕對遵守】：
           1. 語氣設定：必須採用「${currentTone}」的語氣。
           2. 視覺呈現：務必在回覆中豐富地使用 Emoji 表情符號來增加親切感與重點提示。
-          3. 結構排版：務必使用「條列式」呈現評估與建議。
+          3. 結構排版：務必使用「條列式 (Bullet points)」呈現評估與建議。
           4. 嚴禁星號：【絕對禁止】使用任何 Markdown 星號（* 或 **），請直接輸出純文字加 Emoji。
 
-          【新增飲食記錄功能】若使用者一次輸入多個餐點（例如：早餐吃A、午餐吃B、晚餐吃C），請務必針對『每一餐』分別評估，並在回覆的最下方『為每一餐單獨輸出一行』標籤：
-          [ACTION:ADD_MEAL|食物名稱|總熱量數字|蛋白質數字|脂肪數字|碳水數字]
-          例如：
-          [ACTION:ADD_MEAL|早餐 酪梨吐司|350|10|15|40]
-          [ACTION:ADD_MEAL|午餐 雞腿便當|750|35|25|90]
-          （注意：欄位之間用 | 分隔，數值必須為整數）。若未提具體份量，請依據「台灣國民健康署」常規份量計算並於對話中說明。`;
+          【自動更新體重功能】若使用者提及體重變化（例如「我變成55公斤」、「我瘦了3公斤」、「我胖了2公斤」），請你根據 JSON 中的目前體重計算出最新的「絕對體重數字」，並在回覆的最下方『單獨一行』輸出以下格式標籤：
+          [ACTION:UPDATE_WEIGHT|最新體重數字]
+          例如：[ACTION:UPDATE_WEIGHT|55.5]
+
+          【自動加餐功能】若使用者輸入餐點且未提份量，請依國健署常規份量估算並於對話中說明，接著在最下方『單獨一行』輸出標籤：
+          [ACTION:ADD_MEAL|食物名稱|總熱量|蛋白質|脂肪|碳水]
+          例如：[ACTION:ADD_MEAL|香煎雞胸肉|150|30|3|0]`;
 
           const history = updatedMsgs.slice(-10).map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content || ' ' }] }));
 
@@ -780,13 +782,14 @@
           let aiText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
           let proposedActions = [];
 
-          // 攔截：體重更新
-          if (textToSend.includes('公斤') && (textToSend.includes('變') || textToSend.includes('量') || textToSend.includes('現在'))) {
-             const usrWeightMatch = textToSend.match(/(\d+(\.\d+)?)公斤/);
-             if (usrWeightMatch) proposedActions.push({ type: 'update_weight', payload: Number(usrWeightMatch[1]) });
+          // 攔截：體重更新 (完全交給 AI 算好的數字)
+          const weightMatch = aiText.match(/\[ACTION:UPDATE_WEIGHT\|(\d+(\.\d+)?)\]/);
+          if (weightMatch) {
+              proposedActions.push({ type: 'update_weight', payload: Number(weightMatch[1]) });
+              aiText = aiText.replace(weightMatch[0], '').trim(); 
           }
           
-          // 攔截：多餐解析 (使用 matchAll 獲取所有符合的餐點)
+          // 攔截：多餐批次解析 (使用 matchAll 獲取所有餐點)
           const mealRegex = /\[ACTION:ADD_MEAL\|([^|]+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)\]/g;
           const mealMatches = [...aiText.matchAll(mealRegex)];
           
@@ -796,7 +799,7 @@
                       type: 'add_meal',
                       payload: { foodName: match[1].trim(), calories: parseInt(match[2]), protein: parseInt(match[3]), fat: parseInt(match[4]), carbs: parseInt(match[5]) }
                   });
-                  aiText = aiText.replace(match[0], ''); // 移除該行醜陋的標籤
+                  aiText = aiText.replace(match[0], '').trim();
               });
           }
 
@@ -819,6 +822,11 @@
           setNutritionPlan(newPlan);
           await dbPut('profile', updatedProfile);
           await dbPut('nutritionPlan', { id: 'user_plan', ...newPlan });
+          
+          // 自動加入體重日誌
+          const wRec = { date: todayStr, weightKg: action.payload };
+          await dbPut('weightRecords', wRec);
+          
           alert(`體重已更新為 ${action.payload} kg，計畫重算完成。`);
         } else if (action.type === 'add_meal') {
           const newMeal = { id: Date.now() + Math.floor(Math.random() * 1000), date: todayStr, mealType: 'snack', foodName: action.payload.foodName, calories: action.payload.calories, protein: action.payload.protein, fat: action.payload.fat, carbohydrates: action.payload.carbs };
@@ -841,8 +849,9 @@
           </div>
           <div className="flex-1 overflow-y-auto p-5 space-y-6">
             {messages.map((m, idx) => {
-              // 支援舊版單筆資料，與新版多筆陣列
+              // 支援舊版相容性，統一轉為陣列
               const actions = m.proposedActions || (m.proposedAction ? [m.proposedAction] : []);
+              
               return (
                 <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-[85%] rounded-2xl p-4 text-sm leading-relaxed whitespace-pre-wrap tracking-wide ${m.role === 'user' ? 'bg-morandi-primary text-white rounded-br-sm' : 'bg-morandi-surface text-morandi-text rounded-bl-sm border border-morandi-border/50'}`}>
@@ -852,7 +861,7 @@
                       <div className="mt-4 pt-3 border-t border-morandi-border/30 space-y-2">
                         {actions.map((act, i) => {
                           if (act.type === 'update_weight') {
-                            return <button key={i} onClick={() => handleAgentAction(act)} className="bg-white/20 hover:bg-white/30 text-white text-xs px-4 py-2 rounded-xl w-full transition font-medium tracking-wide border border-white/20">同意更新體重 ({act.payload}kg)</button>;
+                            return <button key={i} onClick={() => handleAgentAction(act)} className="bg-white/20 hover:bg-white/30 text-white text-xs px-4 py-2 rounded-xl w-full transition font-medium tracking-wide border border-white/20">✅ 同意更新體重 ({act.payload}kg)</button>;
                           }
                           if (act.type === 'add_meal') {
                             return <button key={i} onClick={() => handleAgentAction(act)} className="bg-morandi-card hover:bg-white text-morandi-primary text-xs px-4 py-2.5 rounded-xl w-full transition font-semibold tracking-wide shadow-sm border border-morandi-border text-left">
@@ -871,7 +880,7 @@
             <div ref={messagesEndRef} />
           </div>
           <div className="p-3 bg-morandi-card border-t border-morandi-border flex items-center gap-3">
-            <textarea rows="1" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }} placeholder="輸入您的餐點或問題..." className="flex-1 p-3.5 bg-morandi-surface border border-transparent rounded-xl resize-none max-h-24 outline-none focus:border-morandi-primary text-sm transition" />
+            <textarea rows="1" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }} placeholder="輸入您的餐點或變更..." className="flex-1 p-3.5 bg-morandi-surface border border-transparent rounded-xl resize-none max-h-24 outline-none focus:border-morandi-primary text-sm transition" />
             <button onClick={() => handleSend()} disabled={loading || remainingQuota === 0} className={`px-5 py-3.5 text-white rounded-xl text-sm font-medium tracking-wide transition-colors ${loading || remainingQuota === 0 ? 'bg-morandi-border text-morandi-textLight cursor-not-allowed' : 'bg-morandi-primary hover:bg-morandi-primaryHover shadow-sm'}`}>發送</button>
           </div>
         </div>
