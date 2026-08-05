@@ -962,33 +962,69 @@
       );
     };
 
-    // --- 分頁 4：體重與計畫 ---
+    // --- 分頁 4：體重追蹤 (支援早晚雙軌紀錄) ---
     const WeightsTab = ({ weightRecords, setWeightRecords, profile, setProfile, setNutritionPlan, showAlert }) => {
       const [w, setW] = useState(profile.currentWeightKg);
+      const [timeOfDay, setTimeOfDay] = useState('morning'); // 'morning' 或 'evening'
       
       const handleSaveWeightRecord = async () => {
         const todayStr = new Date().toISOString().split('T')[0];
-        const rec = { date: todayStr, weightKg: Number(w) };
-        await dbPut('weightRecords', rec);
-        setWeightRecords([...weightRecords.filter(x => x.date !== rec.date), rec]);
         
-        const updatedProfile = { ...profile, currentWeightKg: Number(w), updatedAt: new Date().toISOString() };
+        // 尋找今天是否已經有紀錄，若有則沿用，無則建立新物件
+        const existingRecord = weightRecords.find(x => x.date === todayStr) || { date: todayStr };
+        
+        if (timeOfDay === 'morning') {
+          existingRecord.morning = Number(w);
+        } else {
+          existingRecord.evening = Number(w);
+        }
+        
+        // 決定基準體重：優先使用早上空腹體重，若無則用晚上體重，最後才用原本的體重
+        existingRecord.weightKg = existingRecord.morning || existingRecord.evening || existingRecord.weightKg || Number(w);
+
+        await dbPut('weightRecords', existingRecord);
+        
+        const updatedRecords = [...weightRecords.filter(x => x.date !== todayStr), existingRecord].sort((a,b) => a.date.localeCompare(b.date));
+        setWeightRecords(updatedRecords);
+        
+        // 自動連動：更新個人資料與計畫
+        const updatedProfile = { ...profile, currentWeightKg: existingRecord.weightKg, updatedAt: new Date().toISOString() };
         const newPlan = calculateNutrition(updatedProfile);
         await dbPut('profile', updatedProfile);
         await dbPut('nutritionPlan', { id: 'user_plan', ...newPlan });
         setProfile(updatedProfile);
         setNutritionPlan(newPlan);
 
-        showAlert("已儲存", "體重紀錄已更新，並已自動同步您的營養計算基準！");
+        showAlert("紀錄成功", `今日 ${timeOfDay === 'morning' ? '🌞 早上' : '🌙 晚上'} 體重已儲存！\n系統已採用 ${existingRecord.weightKg} kg 作為最新計算基準。`);
       };
 
       return (
         <div className="bg-morandi-card rounded-3xl p-6 shadow-sm border border-morandi-border space-y-6 animate-fadeIn">
           <h3 className="font-semibold text-sm tracking-wide">體重登錄</h3>
-          <div className="flex gap-3"><input type="number" step="0.1" value={w} onChange={e=>setW(e.target.value)} className="flex-1 p-3 bg-morandi-surface border border-morandi-border rounded-xl focus:outline-none" /><button onClick={handleSaveWeightRecord} className="px-6 bg-morandi-primary hover:bg-morandi-primaryHover text-white rounded-xl text-sm font-medium tracking-wide transition">儲存</button></div>
+          
+          <div className="flex bg-morandi-surface rounded-xl p-1 mb-4">
+            <button onClick={() => setTimeOfDay('morning')} className={`flex-1 py-2 text-xs font-medium rounded-lg transition-colors ${timeOfDay === 'morning' ? 'bg-white shadow-sm text-morandi-primary' : 'text-morandi-textLight hover:text-morandi-text'}`}>🌞 早上 (起床空腹)</button>
+            <button onClick={() => setTimeOfDay('evening')} className={`flex-1 py-2 text-xs font-medium rounded-lg transition-colors ${timeOfDay === 'evening' ? 'bg-white shadow-sm text-morandi-primary' : 'text-morandi-textLight hover:text-morandi-text'}`}>🌙 晚上 (睡前)</button>
+          </div>
+
+          <div className="flex gap-3">
+            <input type="number" step="0.1" value={w} onChange={e=>setW(e.target.value)} placeholder="請輸入體重..." className="flex-1 p-3 bg-morandi-surface border border-morandi-border rounded-xl focus:outline-none" />
+            <button onClick={handleSaveWeightRecord} className="px-6 bg-morandi-primary hover:bg-morandi-primaryHover text-white rounded-xl text-sm font-medium tracking-wide transition">儲存</button>
+          </div>
+          
           <div className="mt-8">
             <h3 className="font-semibold text-sm tracking-wide mb-4 border-t border-morandi-border pt-6">近期走勢</h3>
-            {weightRecords.slice().reverse().map((r,i) => <div key={i} className="flex justify-between p-3 border-b border-morandi-border/50 text-sm"><span className="text-morandi-textLight">{r.date}</span><span className="font-bold text-morandi-text">{r.weightKg} kg</span></div>)}
+            {weightRecords.slice().reverse().map((r,i) => (
+              <div key={i} className="flex justify-between items-center p-3 border-b border-morandi-border/50 text-sm">
+                <span className="text-morandi-textLight">{r.date}</span>
+                <div className="text-right space-y-1">
+                  {r.morning && <div className="text-morandi-text"><span className="text-[10px] mr-1 opacity-70">🌞</span><span className="font-bold">{r.morning}</span> <span className="text-[10px] text-morandi-textLight">kg</span></div>}
+                  {r.evening && <div className="text-morandi-text"><span className="text-[10px] mr-1 opacity-70">🌙</span><span className="font-bold">{r.evening}</span> <span className="text-[10px] text-morandi-textLight">kg</span></div>}
+                  {/* 相容舊版資料 */}
+                  {!r.morning && !r.evening && <div className="text-morandi-text"><span className="font-bold">{r.weightKg}</span> <span className="text-[10px] text-morandi-textLight">kg</span></div>}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       );
